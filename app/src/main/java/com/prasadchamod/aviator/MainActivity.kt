@@ -74,7 +74,7 @@ class MainActivity : ComponentActivity() {
                                 val html = connection.inputStream.bufferedReader().use { it.readText() }
                                 val grid = Regex("""(?s)<ol class="cr2-tiles"[^>]*>(.*?)</ol>""").find(html)?.groupValues?.get(1)
                                     ?: error("Public history section not found")
-                                val tilePattern = Regex("title=\"([0-9]+(?:\\\\.[0-9]+)?)×\\\\s*·\\\\s*([0-9:]+)")
+                                val tilePattern = Regex("title=\"([0-9]+(?:\\.[0-9]+)?)×\\s*·\\s*([0-9:]+)\"")
                                 val rounds = tilePattern.findAll(grid).mapNotNull { match ->
                                     val multiplier = match.groupValues[1].toDoubleOrNull()
                                     val time = match.groupValues[2]
