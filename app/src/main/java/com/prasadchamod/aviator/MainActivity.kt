@@ -21,6 +21,9 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -32,6 +35,8 @@ import java.util.Locale
 private data class AppUpdate(val version: String, val apkUrl: String)
 
 class MainActivity : ComponentActivity() {
+    private var downloadMonitorJob: Job? = null
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val stored = getPreferences(MODE_PRIVATE).getString("round_history", "[]") ?: "[]"
@@ -190,10 +195,15 @@ class MainActivity : ComponentActivity() {
 
     private fun downloadAndInstall(apkUrl: String) {
         if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O && !packageManager.canRequestPackageInstalls()) {
+            getPreferences(MODE_PRIVATE).edit().putString("pending_update_url", apkUrl).apply()
             val settingsIntent = Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName"))
             startActivity(settingsIntent)
             return
         }
+        enqueueUpdateDownload(apkUrl)
+    }
+
+    private fun enqueueUpdateDownload(apkUrl: String) {
         val request = DownloadManager.Request(Uri.parse(apkUrl))
             .setTitle("SL Aviator Analyzer update")
             .setDescription("Downloading app update…")
@@ -202,33 +212,64 @@ class MainActivity : ComponentActivity() {
             .setDestinationInExternalFilesDir(this, Environment.DIRECTORY_DOWNLOADS, "sl-aviator-update.apk")
         val manager = getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
         val downloadId = manager.enqueue(request)
-        getPreferences(MODE_PRIVATE).edit().putLong("pending_update_download", downloadId).apply()
+        getPreferences(MODE_PRIVATE).edit()
+            .putLong("pending_update_download", downloadId)
+            .remove("pending_update_url")
+            .apply()
     }
 
     override fun onResume() {
         super.onResume()
-        val downloadId = getPreferences(MODE_PRIVATE).getLong("pending_update_download", -1L)
-        if (downloadId == -1L) return
-        val manager = getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
-        val query = DownloadManager.Query().setFilterById(downloadId)
-        manager.query(query).use { cursor ->
-            if (cursor.moveToFirst()) {
-                val status = cursor.getInt(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS))
-                if (status == DownloadManager.STATUS_SUCCESSFUL) {
-                    val apkUri = manager.getUriForDownloadedFile(downloadId)
-                    if (apkUri != null) {
-                        val install = Intent(Intent.ACTION_VIEW).apply {
-                            setDataAndType(apkUri, "application/vnd.android.package-archive")
-                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        val prefs = getPreferences(MODE_PRIVATE)
+        val waitingUrl = prefs.getString("pending_update_url", null)
+        if (waitingUrl != null &&
+            (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.O || packageManager.canRequestPackageInstalls())
+        ) {
+            enqueueUpdateDownload(waitingUrl)
+        }
+
+        downloadMonitorJob?.cancel()
+        downloadMonitorJob = lifecycleScope.launch {
+            while (isActive) {
+                val downloadId = prefs.getLong("pending_update_download", -1L)
+                if (downloadId != -1L) {
+                    val manager = getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
+                    val query = DownloadManager.Query().setFilterById(downloadId)
+                    manager.query(query).use { cursor ->
+                        if (cursor.moveToFirst()) {
+                            when (cursor.getInt(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS))) {
+                                DownloadManager.STATUS_SUCCESSFUL -> {
+                                    val apkUri = manager.getUriForDownloadedFile(downloadId)
+                                    prefs.edit().remove("pending_update_download").apply()
+                                    if (apkUri != null) {
+                                        val install = Intent(Intent.ACTION_VIEW).apply {
+                                            setDataAndType(apkUri, "application/vnd.android.package-archive")
+                                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                        }
+                                        startActivity(install)
+                                    }
+                                    return@launch
+                                }
+                                DownloadManager.STATUS_FAILED -> {
+                                    prefs.edit().remove("pending_update_download").apply()
+                                    return@launch
+                                }
+                            }
+                        } else {
+                            prefs.edit().remove("pending_update_download").apply()
+                            return@launch
                         }
-                        startActivity(install)
                     }
-                    getPreferences(MODE_PRIVATE).edit().remove("pending_update_download").apply()
-                } else if (status == DownloadManager.STATUS_FAILED) {
-                    getPreferences(MODE_PRIVATE).edit().remove("pending_update_download").apply()
                 }
+                delay(1000)
             }
         }
+    }
+
+    override fun onPause() {
+        downloadMonitorJob?.cancel()
+        downloadMonitorJob = null
+        super.onPause()
     }
 }
 
