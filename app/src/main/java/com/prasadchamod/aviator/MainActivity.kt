@@ -222,6 +222,37 @@ class MainActivity : ComponentActivity() {
                                         }
                                     }
                                 }
+                                if (externalRounds.isNotEmpty()) {
+                                    val patterns = analyzeExternalPatterns(externalRounds)
+                                    Text("රටා විශ්ලේෂණය", fontWeight = FontWeight.SemiBold)
+                                    Text("සාමාන්‍යය: " + String.format(Locale.US, "%.2fx", patterns.average) +
+                                        " • මධ්‍ය අගය: " + String.format(Locale.US, "%.2fx", patterns.median) +
+                                        " • උපරිමය: " + String.format(Locale.US, "%.2fx", patterns.maximum),
+                                        style = MaterialTheme.typography.bodySmall)
+                                    Text("Multiplier පරාස: <2x " + patterns.below2 +
+                                        " (" + percentText(patterns.below2Rate) + ")" +
+                                        " • 2–5x " + patterns.from2To5 +
+                                        " • 5–10x " + patterns.from5To10 +
+                                        " • 10x+ " + patterns.atLeast10,
+                                        style = MaterialTheme.typography.bodySmall)
+                                    Text("අලුත්ම " + patterns.recentCount + " rounds: 2x ට අඩු " +
+                                        percentText(patterns.recentBelow2Rate) +
+                                        " • සම්පූර්ණ දත්ත: " + percentText(patterns.below2Rate),
+                                        style = MaterialTheme.typography.bodySmall)
+                                    Text("අලුත්ම round සිට 2x ට අඩු අනුක්‍රමය: " + patterns.currentBelow2Streak +
+                                        " • දත්ත තුළ දිගම අනුක්‍රමය: " + patterns.longestBelow2Streak,
+                                        style = MaterialTheme.typography.bodySmall)
+                                    val difference = patterns.recentBelow2Rate - patterns.below2Rate
+                                    val observation = when {
+                                        difference >= 0.10 -> "අලුත්ම rounds වල 2x ට අඩු ප්‍රතිශතය සම්පූර්ණ sample එකට වඩා වැඩියි."
+                                        difference <= -0.10 -> "අලුත්ම rounds වල 2x ට අඩු ප්‍රතිශතය සම්පූර්ණ sample එකට වඩා අඩුයි."
+                                        else -> "අලුත්ම rounds සහ සම්පූර්ණ sample එක අතර විශාල වෙනසක් නොපෙනේ."
+                                    }
+                                    Text("නිරීක්ෂණය: " + observation, style = MaterialTheme.typography.bodySmall)
+                                    Text("මෙය පසුගිය rounds වල සංඛ්‍යාන රටාවක් පමණයි; ඊළඟ round එකේ ප්‍රතිඵලය කියාදෙන්නේ නැහැ.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
                             }
                         }
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -330,6 +361,62 @@ class MainActivity : ComponentActivity() {
         super.onPause()
     }
 }
+
+
+private data class ExternalPatternStats(
+    val average: Double,
+    val median: Double,
+    val maximum: Double,
+    val below2: Int,
+    val from2To5: Int,
+    val from5To10: Int,
+    val atLeast10: Int,
+    val below2Rate: Double,
+    val recentCount: Int,
+    val recentBelow2Rate: Double,
+    val currentBelow2Streak: Int,
+    val longestBelow2Streak: Int
+)
+
+private fun analyzeExternalPatterns(roundsNewestFirst: List<ExternalRound>): ExternalPatternStats {
+    require(roundsNewestFirst.isNotEmpty())
+    val values = roundsNewestFirst.map { it.multiplier }
+    val sorted = values.sorted()
+    val middle = sorted.size / 2
+    val median = if (sorted.size % 2 == 0) {
+        (sorted[middle - 1] + sorted[middle]) / 2.0
+    } else sorted[middle]
+    val below2 = values.count { it < 2.0 }
+    val recent = roundsNewestFirst.take(10)
+    var longest = 0
+    var current = 0
+    roundsNewestFirst.asReversed().forEach { round ->
+        if (round.multiplier < 2.0) {
+            current += 1
+            longest = maxOf(longest, current)
+        } else {
+            current = 0
+        }
+    }
+    val newestStreak = roundsNewestFirst.takeWhile { it.multiplier < 2.0 }.size
+    return ExternalPatternStats(
+        average = values.average(),
+        median = median,
+        maximum = values.maxOrNull() ?: 0.0,
+        below2 = below2,
+        from2To5 = values.count { it >= 2.0 && it < 5.0 },
+        from5To10 = values.count { it >= 5.0 && it < 10.0 },
+        atLeast10 = values.count { it >= 10.0 },
+        below2Rate = below2.toDouble() / values.size,
+        recentCount = recent.size,
+        recentBelow2Rate = recent.count { it.multiplier < 2.0 }.toDouble() / recent.size,
+        currentBelow2Streak = newestStreak,
+        longestBelow2Streak = longest
+    )
+}
+
+private fun percentText(rate: Double): String = String.format(Locale.US, "%.1f%%", rate * 100.0)
+
 
 private fun isNewerVersion(remote: String, current: String): Boolean {
     val remoteParts = remote.split('.').map { it.toIntOrNull() ?: 0 }
