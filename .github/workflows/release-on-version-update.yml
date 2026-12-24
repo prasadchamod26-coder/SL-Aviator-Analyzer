@@ -15,7 +15,9 @@ jobs:
       - name: Read app version
         id: version
         run: |
-          VERSION_NAME=$(grep -E 'versionName = "' app/build.gradle.kts | sed -E 's/.*versionName = "([^"]+)".*/\\1/')
+          VERSION_LINE=$(grep -m1 -E '^[[:space:]]*versionName[[:space:]]*=' app/build.gradle.kts)
+          VERSION_NAME=${VERSION_LINE#*\"}
+          VERSION_NAME=${VERSION_NAME%%\"*}
           test -n "$VERSION_NAME"
           echo "name=$VERSION_NAME" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-java@v5
