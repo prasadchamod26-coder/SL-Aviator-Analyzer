@@ -1,6 +1,12 @@
 package com.prasadchamod.aviator
 
+import android.app.DownloadManager
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
+import android.os.Environment
+import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.*
@@ -13,8 +19,17 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
 import java.util.Locale
+
+private data class AppUpdate(val version: String, val apkUrl: String)
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -30,6 +45,9 @@ class MainActivity : ComponentActivity() {
                 val history = remember { mutableStateListOf<Double>().apply { addAll(initial) } }
                 var entry by remember { mutableStateOf("") }
                 var error by remember { mutableStateOf<String?>(null) }
+                var update by remember { mutableStateOf<AppUpdate?>(null) }
+                var updateStatus by remember { mutableStateOf("යාවත්කාලීන පරීක්ෂා කරමින්…") }
+                var checking by remember { mutableStateOf(true) }
 
                 fun persist() {
                     val array = JSONArray()
@@ -37,10 +55,67 @@ class MainActivity : ComponentActivity() {
                     getPreferences(MODE_PRIVATE).edit().putString("round_history", array.toString()).apply()
                 }
 
+                suspend fun checkUpdate() {
+                    checking = true
+                    updateStatus = "යාවත්කාලීන පරීක්ෂා කරමින්…"
+                    try {
+                        val latest = withContext(Dispatchers.IO) {
+                            val connection = URL("https://api.github.com/repos/prasadchamod26-coder/SL-Aviator-Analyzer/releases/latest")
+                                .openConnection() as HttpURLConnection
+                            try {
+                                connection.requestMethod = "GET"
+                                connection.connectTimeout = 10000
+                                connection.readTimeout = 10000
+                                connection.setRequestProperty("Accept", "application/vnd.github+json")
+                                connection.setRequestProperty("User-Agent", "SL-Aviator-Analyzer")
+                                if (connection.responseCode != 200) return@withContext null
+                                val json = JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
+                                val version = json.optString("tag_name").removePrefix("v")
+                                val assets = json.optJSONArray("assets") ?: JSONArray()
+                                val apk = (0 until assets.length()).map { assets.getJSONObject(it) }
+                                    .firstOrNull { it.optString("name") == "app-release.apk" }
+                                if (version.isBlank() || apk == null) null
+                                else AppUpdate(version, apk.getString("browser_download_url"))
+                            } finally {
+                                connection.disconnect()
+                            }
+                        }
+                        update = latest?.takeIf { isNewerVersion(it.version, BuildConfig.VERSION_NAME) }
+                        updateStatus = when {
+                            latest == null -> "දැනට පරීක්ෂා කළ නොහැක. පසුව නැවත උත්සාහ කරන්න."
+                            update != null -> "නව version එකක් තිබේ: ${update!!.version}"
+                            else -> "ඔබ භාවිතා කරන්නේ නවතම version එකයි."
+                        }
+                    } catch (_: Exception) {
+                        updateStatus = "Update පරීක්ෂා කිරීම අසාර්ථකයි. Internet සම්බන්ධතාව පරීක්ෂා කරන්න."
+                    } finally {
+                        checking = false
+                    }
+                }
+
+                LaunchedEffect(Unit) { checkUpdate() }
+
                 Surface(Modifier.fillMaxSize()) {
                     Column(Modifier.fillMaxSize().padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Text("SL Aviator Analyzer", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-                        Text("Round history • Local analysis", style = MaterialTheme.typography.bodyMedium)
+                        Text("Version ${BuildConfig.VERSION_NAME} • Round history • Local analysis", style = MaterialTheme.typography.bodyMedium)
+
+                        Card {
+                            Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text("App Update", fontWeight = FontWeight.SemiBold)
+                                Text(updateStatus, style = MaterialTheme.typography.bodySmall)
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    OutlinedButton(onClick = { lifecycleScope.launch { checkUpdate() } }, enabled = !checking) {
+                                        Text("Check updates")
+                                    }
+                                    update?.let { available ->
+                                        Button(onClick = { downloadAndInstall(available.apkUrl) }) {
+                                            Text("Update ${available.version}")
+                                        }
+                                    }
+                                }
+                            }
+                        }
 
                         Card {
                             Column(Modifier.padding(14.dp)) {
@@ -112,4 +187,58 @@ class MainActivity : ComponentActivity() {
             }
         }
     }
+
+    private fun downloadAndInstall(apkUrl: String) {
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O && !packageManager.canRequestPackageInstalls()) {
+            val settingsIntent = Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName"))
+            startActivity(settingsIntent)
+            return
+        }
+        val request = DownloadManager.Request(Uri.parse(apkUrl))
+            .setTitle("SL Aviator Analyzer update")
+            .setDescription("Downloading app update…")
+            .setMimeType("application/vnd.android.package-archive")
+            .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+            .setDestinationInExternalFilesDir(this, Environment.DIRECTORY_DOWNLOADS, "sl-aviator-update.apk")
+        val manager = getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
+        val downloadId = manager.enqueue(request)
+        getPreferences(MODE_PRIVATE).edit().putLong("pending_update_download", downloadId).apply()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        val downloadId = getPreferences(MODE_PRIVATE).getLong("pending_update_download", -1L)
+        if (downloadId == -1L) return
+        val manager = getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
+        val query = DownloadManager.Query().setFilterById(downloadId)
+        manager.query(query).use { cursor ->
+            if (cursor.moveToFirst()) {
+                val status = cursor.getInt(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS))
+                if (status == DownloadManager.STATUS_SUCCESSFUL) {
+                    val apkUri = manager.getUriForDownloadedFile(downloadId)
+                    if (apkUri != null) {
+                        val install = Intent(Intent.ACTION_VIEW).apply {
+                            setDataAndType(apkUri, "application/vnd.android.package-archive")
+                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        }
+                        startActivity(install)
+                    }
+                    getPreferences(MODE_PRIVATE).edit().remove("pending_update_download").apply()
+                } else if (status == DownloadManager.STATUS_FAILED) {
+                    getPreferences(MODE_PRIVATE).edit().remove("pending_update_download").apply()
+                }
+            }
+        }
+    }
+}
+
+private fun isNewerVersion(remote: String, current: String): Boolean {
+    val remoteParts = remote.split('.').map { it.toIntOrNull() ?: 0 }
+    val currentParts = current.split('.').map { it.toIntOrNull() ?: 0 }
+    for (index in 0 until maxOf(remoteParts.size, currentParts.size)) {
+        val r = remoteParts.getOrElse(index) { 0 }
+        val c = currentParts.getOrElse(index) { 0 }
+        if (r != c) return r > c
+    }
+    return false
 }
