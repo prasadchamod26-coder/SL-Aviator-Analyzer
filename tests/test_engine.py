@@ -41,13 +41,13 @@ class EngineTests(unittest.TestCase):
             backtest_recent_frequency([1.2, 1.4, 2.0], min_history=5)
 
     def test_csv_round_trip(self):
-        data = load_multipliers_csv("timestamp,multiplier\\n2026-01-01,1.2\\n2026-01-02,3.4\\n")
+        data = load_multipliers_csv("timestamp,multiplier\n2026-01-01,1.2\n2026-01-02,3.4\n")
         self.assertEqual(data, [1.2, 3.4])
         self.assertEqual(load_multipliers_csv(multipliers_to_csv(data)), data)
 
     def test_csv_requires_multiplier_header(self):
         with self.assertRaises(ValueError):
-            load_multipliers_csv("value\\n1.2\\n")
+            load_multipliers_csv("value\n1.2\n")
 
 
 if __name__ == "__main__":
