@@ -34,6 +34,13 @@ import java.util.Locale
 
 private data class AppUpdate(val version: String, val apkUrl: String)
 private data class ExternalRound(val multiplier: Double, val timeUtc: String)
+private data class ForecastRecord(
+    val createdAt: Long,
+    val predicted: Double,
+    val sampleCount: Int,
+    val actual: Double? = null,
+    val settledAt: Long? = null
+)
 
 class MainActivity : ComponentActivity() {
     private var downloadMonitorJob: Job? = null
@@ -57,6 +64,9 @@ class MainActivity : ComponentActivity() {
                 var externalRounds by remember { mutableStateOf<List<ExternalRound>>(emptyList()) }
                 var externalStatus by remember { mutableStateOf("බාහිර දත්ත ලබාගෙන නැහැ.") }
                 var externalLoading by remember { mutableStateOf(false) }
+                val forecastHistory = remember { mutableStateListOf<ForecastRecord>().apply { addAll(loadForecasts()) } }
+                var actualEntry by remember { mutableStateOf("") }
+                var forecastMessage by remember { mutableStateOf<String?>(null) }
 
                 suspend fun refreshExternalHistory() {
                     externalLoading = true
@@ -252,6 +262,90 @@ class MainActivity : ComponentActivity() {
                                     Text("මෙය පසුගිය rounds වල සංඛ්‍යාන රටාවක් පමණයි; ඊළඟ round එකේ ප්‍රතිඵලය කියාදෙන්නේ නැහැ.",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant)
+
+                                    Divider()
+                                    Text("ඊළඟ Round Multiplier අනුමානය", fontWeight = FontWeight.SemiBold)
+                                    Text("අවසන් rounds 30 හෝ තිබෙන සියලු rounds වල median අගය මත පදනම් වූ baseline estimate එකක්. මෙය ජයග්‍රහණ සංඥාවක් නොවේ.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    val pendingForecast = forecastHistory.firstOrNull { it.actual == null }
+                                    if (pendingForecast == null) {
+                                        Button(
+                                            onClick = {
+                                                val sample = externalRounds.take(30).map { it.multiplier }.sorted()
+                                                if (sample.size < 10) {
+                                                    forecastMessage = "අනුමානයක් සෑදීමට අවම වශයෙන් rounds 10ක් අවශ්‍යයි."
+                                                } else {
+                                                    val middle = sample.size / 2
+                                                    val estimate = if (sample.size % 2 == 0) {
+                                                        (sample[middle - 1] + sample[middle]) / 2.0
+                                                    } else sample[middle]
+                                                    forecastHistory.add(0, ForecastRecord(System.currentTimeMillis(), estimate, sample.size))
+                                                    while (forecastHistory.size > 200) forecastHistory.removeAt(forecastHistory.lastIndex)
+                                                    saveForecasts(forecastHistory.toList())
+                                                    forecastMessage = "අනුමානය සුරැකුවා. Round එක අවසන් වූ පසු සැබෑ multiplier එක ඇතුළත් කරන්න."
+                                                }
+                                            },
+                                            enabled = !externalLoading
+                                        ) { Text("ඊළඟ Round එක අනුමාන කරන්න") }
+                                    } else {
+                                        Text("සුරැකි අනුමානය: " + String.format(Locale.US, "%.2fx", pendingForecast.predicted),
+                                            style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                        Text("දත්ත sample: ${pendingForecast.sampleCount} rounds • අනුමානය වෙනස් නොකර සුරැකී ඇත.",
+                                            style = MaterialTheme.typography.bodySmall)
+                                        OutlinedTextField(
+                                            value = actualEntry,
+                                            onValueChange = { actualEntry = it; forecastMessage = null },
+                                            label = { Text("Round එකේ සැබෑ multiplier එක") },
+                                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                            singleLine = true,
+                                            modifier = Modifier.fillMaxWidth()
+                                        )
+                                        Button(onClick = {
+                                            val actual = actualEntry.trim().replace(',', '.').toDoubleOrNull()
+                                            if (actual == null || !actual.isFinite() || actual < 1.0) {
+                                                forecastMessage = "1.00 හෝ ඊට වැඩි නිවැරදි multiplier එකක් ඇතුළත් කරන්න."
+                                            } else {
+                                                val index = forecastHistory.indexOfFirst { it.actual == null }
+                                                if (index >= 0) {
+                                                    forecastHistory[index] = forecastHistory[index].copy(actual = actual, settledAt = System.currentTimeMillis())
+                                                    saveForecasts(forecastHistory.toList())
+                                                    actualEntry = ""
+                                                    forecastMessage = "Round ප්‍රතිඵලය සුරැකුවා. ඊළඟ අනුමානය දැන් සෑදිය හැක."
+                                                }
+                                            }
+                                        }) { Text("ප්‍රතිඵලය සසඳන්න") }
+                                    }
+                                    forecastMessage?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                                    val completedForecasts = forecastHistory.filter { it.actual != null }
+                                    if (completedForecasts.isNotEmpty()) {
+                                        val meanAbsoluteError = completedForecasts.map { kotlin.math.abs(it.predicted - (it.actual ?: it.predicted)) }.average()
+                                        val within10 = completedForecasts.count {
+                                            val actual = it.actual ?: it.predicted
+                                            kotlin.math.abs(it.predicted - actual) / actual <= 0.10
+                                        }
+                                        val within25 = completedForecasts.count {
+                                            val actual = it.actual ?: it.predicted
+                                            kotlin.math.abs(it.predicted - actual) / actual <= 0.25
+                                        }
+                                        Text("අනුමාන නිරවද්‍යතා වාර්තාව", fontWeight = FontWeight.SemiBold)
+                                        Text("සසඳා අවසන් rounds: ${completedForecasts.size} • සාමාන්‍ය absolute error: " +
+                                            String.format(Locale.US, "%.2fx", meanAbsoluteError), style = MaterialTheme.typography.bodySmall)
+                                        Text("සැබෑ අගයට 10% ඇතුළත: $within10 • 25% ඇතුළත: $within25",
+                                            style = MaterialTheme.typography.bodySmall)
+                                    }
+                                    if (forecastHistory.isNotEmpty()) {
+                                        Text("අවසන් අනුමාන", fontWeight = FontWeight.SemiBold)
+                                        forecastHistory.take(5).forEach { record ->
+                                            val actual = record.actual
+                                            val resultText = if (actual == null) "ප්‍රතිඵලය බලාපොරොත්තුවෙන්" else {
+                                                val diff = kotlin.math.abs(record.predicted - actual)
+                                                "සැබෑ ${String.format(Locale.US, "%.2fx", actual)} • වෙනස ${String.format(Locale.US, "%.2fx", diff)}"
+                                            }
+                                            Text("අනුමානය ${String.format(Locale.US, "%.2fx", record.predicted)} → $resultText",
+                                                style = MaterialTheme.typography.bodySmall)
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -280,6 +374,39 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    private fun loadForecasts(): List<ForecastRecord> {
+        val raw = getPreferences(MODE_PRIVATE).getString("forecast_history", "[]") ?: "[]"
+        return runCatching {
+            val array = JSONArray(raw)
+            List(array.length()) { index ->
+                val item = array.getJSONObject(index)
+                val actualValue = item.optDouble("actual", Double.NaN)
+                val settledValue = item.optLong("settledAt", 0L)
+                ForecastRecord(
+                    createdAt = item.optLong("createdAt"),
+                    predicted = item.getDouble("predicted"),
+                    sampleCount = item.optInt("sampleCount"),
+                    actual = actualValue.takeIf { it.isFinite() },
+                    settledAt = settledValue.takeIf { it > 0L }
+                )
+            }.filter { it.predicted.isFinite() && it.predicted >= 1.0 && it.sampleCount >= 1 }
+        }.getOrDefault(emptyList())
+    }
+
+    private fun saveForecasts(records: List<ForecastRecord>) {
+        val array = JSONArray()
+        records.forEach { record ->
+            array.put(JSONObject().apply {
+                put("createdAt", record.createdAt)
+                put("predicted", record.predicted)
+                put("sampleCount", record.sampleCount)
+                put("actual", record.actual ?: JSONObject.NULL)
+                put("settledAt", record.settledAt ?: JSONObject.NULL)
+            })
+        }
+        getPreferences(MODE_PRIVATE).edit().putString("forecast_history", array.toString()).apply()
     }
 
     private fun downloadAndInstall(apkUrl: String) {
