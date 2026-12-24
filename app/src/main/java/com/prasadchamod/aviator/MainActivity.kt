@@ -33,6 +33,7 @@ import java.net.URL
 import java.util.Locale
 
 private data class AppUpdate(val version: String, val apkUrl: String)
+private data class ExternalRound(val multiplier: Double, val timeUtc: String)
 
 class MainActivity : ComponentActivity() {
     private var downloadMonitorJob: Job? = null
@@ -53,6 +54,42 @@ class MainActivity : ComponentActivity() {
                 var update by remember { mutableStateOf<AppUpdate?>(null) }
                 var updateStatus by remember { mutableStateOf("යාවත්කාලීන පරීක්ෂා කරමින්…") }
                 var checking by remember { mutableStateOf(true) }
+                var externalRounds by remember { mutableStateOf<List<ExternalRound>>(emptyList()) }
+                var externalStatus by remember { mutableStateOf("බාහිර දත්ත ලබාගෙන නැහැ.") }
+                var externalLoading by remember { mutableStateOf(false) }
+
+                suspend fun refreshExternalHistory() {
+                    externalLoading = true
+                    externalStatus = "GameData365 වෙතින් දත්ත ලබාගනිමින්…"
+                    try {
+                        val fetched = withContext(Dispatchers.IO) {
+                            val connection = URL("https://gamedata365.com/games/aviator_1x").openConnection() as HttpURLConnection
+                            try {
+                                connection.requestMethod = "GET"
+                                connection.connectTimeout = 12000
+                                connection.readTimeout = 12000
+                                connection.setRequestProperty("User-Agent", "SL-Aviator-Analyzer/0.1")
+                                connection.setRequestProperty("Accept", "text/html")
+                                if (connection.responseCode != 200) error("HTTP " + connection.responseCode)
+                                val html = connection.inputStream.bufferedReader().use { it.readText() }
+                                val grid = Regex("""(?s)<ol class="cr2-tiles"[^>]*>(.*?)</ol>""").find(html)?.groupValues?.get(1)
+                                    ?: error("Public history section not found")
+                                val tilePattern = Regex("title=\"([0-9]+(?:\\\\.[0-9]+)?)×\\\\s*·\\\\s*([0-9:]+)")
+                                val rounds = tilePattern.findAll(grid).mapNotNull { match ->
+                                    val multiplier = match.groupValues[1].toDoubleOrNull()
+                                    val time = match.groupValues[2]
+                                    if (multiplier != null && multiplier >= 1.0) ExternalRound(multiplier, time) else null
+                                }.toList()
+                                if (rounds.isEmpty()) error("No rounds found in public history")
+                                rounds
+                            } finally { connection.disconnect() }
+                        }
+                        externalRounds = fetched
+                        externalStatus = "සාර්ථකයි: " + fetched.size + " rounds • UTC වේලාවන්"
+                    } catch (e: Exception) {
+                        externalStatus = "දත්ත ලබාගැනීම අසාර්ථකයි: " + (e.message ?: "Internet පරීක්ෂා කරන්න")
+                    } finally { externalLoading = false }
+                }
 
                 fun persist() {
                     val array = JSONArray()
@@ -98,7 +135,7 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
-                LaunchedEffect(Unit) { checkUpdate() }
+                LaunchedEffect(Unit) { checkUpdate(); refreshExternalHistory() }
 
                 Surface(Modifier.fillMaxSize()) {
                     Column(Modifier.fillMaxSize().padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -166,6 +203,27 @@ class MainActivity : ComponentActivity() {
                             }
                         }
 
+                        Card {
+                            Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                                Text("බාහිර 1XBET Aviator දත්ත", fontWeight = FontWeight.SemiBold)
+                                Text("මූලාශ්‍රය: GameData365 • Spribe 1xBet Aviator • අවසන් rounds 50", style = MaterialTheme.typography.bodySmall)
+                                Text("මෙය 1XBET හි ඔබේම table එක නොවිය හැක. ඔබේ පුද්ගලික Round History එකට එකතු නොකර වෙනම පෙන්වයි.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    OutlinedButton(onClick = { lifecycleScope.launch { refreshExternalHistory() } }, enabled = !externalLoading) { Text(if (externalLoading) "Loading…" else "Refresh public data") }
+                                    Text(externalStatus, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                                }
+                                if (externalRounds.isNotEmpty()) {
+                                    val externalAverage = externalRounds.map { it.multiplier }.average()
+                                    Text("Loaded: " + externalRounds.size + " • Average: " + String.format(Locale.US, "%.2fx", externalAverage), style = MaterialTheme.typography.bodySmall)
+                                    externalRounds.take(10).forEachIndexed { index, round ->
+                                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                            Text("#" + (index + 1) + " • " + round.timeUtc + " UTC", style = MaterialTheme.typography.bodySmall)
+                                            Text(String.format(Locale.US, "%.2fx", round.multiplier), fontWeight = FontWeight.Medium)
+                                        }
+                                    }
+                                }
+                            }
+                        }
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                             Text("Round history", fontWeight = FontWeight.SemiBold)
                             Text("Newest first ($count)")
