@@ -10,8 +10,8 @@ android {
         applicationId = "com.prasadchamod.aviator"
         minSdk = 26
         targetSdk = 35
-        versionCode = 5
-        versionName = "0.1.4" // Release automation trigger
+        versionCode = 6
+        versionName = "0.1.5" // Release automation trigger
     }
     signingConfigs {
         create("release") {
