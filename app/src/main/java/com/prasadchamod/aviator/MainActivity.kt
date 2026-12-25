@@ -51,16 +51,6 @@ class MainActivity : ComponentActivity() {
     private var downloadMonitorJob: Job? = null
     private var activityResumed by mutableStateOf(false)
 
-    override fun onResume() {
-        super.onResume()
-        activityResumed = true
-    }
-
-    override fun onPause() {
-        activityResumed = false
-        super.onPause()
-    }
-
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val stored = getPreferences(MODE_PRIVATE).getString("round_history", "[]") ?: "[]"
@@ -512,6 +502,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        activityResumed = true
         val prefs = getPreferences(MODE_PRIVATE)
         val waitingUrl = prefs.getString("pending_update_url", null)
         if (waitingUrl != null &&
@@ -559,6 +550,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onPause() {
+        activityResumed = false
         downloadMonitorJob?.cancel()
         downloadMonitorJob = null
         super.onPause()
