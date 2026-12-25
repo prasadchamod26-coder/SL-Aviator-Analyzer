@@ -44,7 +44,7 @@ private data class ForecastRecord(
     val actual: Double? = null,
     val settledAt: Long? = null,
     val sourceRoundId: String? = null,
-    val actualRoundId: String? = null
+    val targetRoundId: String? = null
 )
 
 class MainActivity : ComponentActivity() {
@@ -94,7 +94,7 @@ class MainActivity : ComponentActivity() {
                                     connection.readTimeout = 15000
                                     connection.setRequestProperty("X-API-Key", apiKey)
                                     connection.setRequestProperty("Accept", "application/json")
-                                    connection.setRequestProperty("User-Agent", "SL-Aviator-Analyzer/0.1.6")
+                                    connection.setRequestProperty("User-Agent", "SL-Aviator-Analyzer/" + BuildConfig.VERSION_NAME)
                                     val code = connection.responseCode
                                     val body = (if (code in 200..299) connection.inputStream else connection.errorStream)
                                         ?.bufferedReader()?.use { it.readText() } ?: ""
@@ -136,17 +136,40 @@ class MainActivity : ComponentActivity() {
                             val afterForecast = fetched.filter { it.roundId != pending.sourceRoundId }
                                 .filter { round -> parseUtcMillis(round.timeUtc) > pending.createdAt }
                                 .minByOrNull { parseUtcMillis(it.timeUtc) }
-                                ?.takeIf { parseUtcMillis(it.timeUtc) - pending.createdAt <= 60_000L }
                             if (afterForecast != null) {
                                 forecastHistory[pendingIndex] = pending.copy(actual = afterForecast.multiplier,
-                                    settledAt = System.currentTimeMillis(), actualRoundId = afterForecast.roundId)
+                                    settledAt = System.currentTimeMillis(), targetRoundId = afterForecast.roundId)
                                 saveForecasts(forecastHistory.toList())
-                                forecastMessage = "API ප්‍රතිඵලය ස්වයංක්‍රීයව සසඳා සුරැකුවා: " +
-                                    String.format(Locale.US, "%.2fx", afterForecast.multiplier)
+                                val accuracy = forecastAccuracyPercent(pending.predicted, afterForecast.multiplier)
+                                forecastMessage = "Round " + afterForecast.roundId + " ප්‍රතිඵලය ලැබුණා • අනුමාන ගැළපීම: " +
+                                    String.format(Locale.US, "%.1f%%", accuracy)
                             }
                         }
-                        if (pendingIndex >= 0 && forecastHistory[pendingIndex].actual == null) {
-                            forecastMessage = "පළමු round එක සීමිත history එකෙන් මඟහැරී තිබිය හැක. වැරදි round එකකට සසඳා නැහැ; මෙම අනුමානය auto-settle කළ නොහැක."
+                        val hasPendingForecast = forecastHistory.any { it.actual == null && it.sourceRoundId != null }
+                        val latestRound = fetched.first()
+                        val alreadyForecastForLatest = forecastHistory.any { it.sourceRoundId == latestRound.roundId }
+                        if (!hasPendingForecast && !alreadyForecastForLatest) {
+                            val sample = fetched.take(30).map { it.multiplier }.sorted()
+                            if (sample.size >= 10) {
+                                val middle = sample.size / 2
+                                val estimate = if (sample.size % 2 == 0) {
+                                    (sample[middle - 1] + sample[middle]) / 2.0
+                                } else sample[middle]
+                                forecastHistory.add(0, ForecastRecord(
+                                    createdAt = System.currentTimeMillis(),
+                                    predicted = estimate,
+                                    sampleCount = sample.size,
+                                    sourceRoundId = latestRound.roundId
+                                ))
+                                while (forecastHistory.size > 200) forecastHistory.removeAt(forecastHistory.lastIndex)
+                                saveForecasts(forecastHistory.toList())
+                                forecastMessage = "ස්වයංක්‍රීය අනුමානය සුරැකුවා • Round " + latestRound.roundId + " ට පසු ඊළඟ round එක සඳහා."
+                            } else {
+                                forecastMessage = "ස්වයංක්‍රීය අනුමානය සඳහා අවම වශයෙන් rounds 10ක් අවශ්‍යයි."
+                            }
+                        } else if (hasPendingForecast && pendingIndex >= 0 &&
+                            forecastHistory[pendingIndex].actual == null) {
+                            forecastMessage = "Round " + forecastHistory[pendingIndex].sourceRoundId + " ට පසු ඊළඟ round එකේ ප්‍රතිඵලය තවම ලැබී නැහැ."
                         }
                         externalStatus = "සාර්ථකයි: 1xBet Aviator • " + fetched.size + " rounds • API"
                     } catch (e: Exception) {
@@ -351,37 +374,25 @@ class MainActivity : ComponentActivity() {
                                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     val pendingForecast = forecastHistory.firstOrNull { it.actual == null && it.sourceRoundId != null }
                                     if (pendingForecast == null) {
-                                        Button(
-                                            onClick = {
-                                                val sample = externalRounds.take(30).map { it.multiplier }.sorted()
-                                                if (sample.size < 10) {
-                                                    forecastMessage = "අනුමානයක් සෑදීමට අවම වශයෙන් rounds 10ක් අවශ්‍යයි."
-                                                } else {
-                                                    val middle = sample.size / 2
-                                                    val estimate = if (sample.size % 2 == 0) {
-                                                        (sample[middle - 1] + sample[middle]) / 2.0
-                                                    } else sample[middle]
-                                                    forecastHistory.add(0, ForecastRecord(System.currentTimeMillis(), estimate, sample.size,
-                                                        sourceRoundId = externalRounds.firstOrNull()?.roundId))
-                                                    while (forecastHistory.size > 200) forecastHistory.removeAt(forecastHistory.lastIndex)
-                                                    saveForecasts(forecastHistory.toList())
-                                                    forecastMessage = "අනුමානය සුරැකුවා. ඊළඟ API sync එකේ 1xBet Aviator ප්‍රතිඵලය ස්වයංක්‍රීයව සසඳයි."
-                                                }
-                                            },
-                                            enabled = !externalLoading
-                                        ) { Text("ඊළඟ Round එක අනුමාන කරන්න") }
+                                        Text(
+                                            if (externalRounds.isEmpty()) "API දත්ත ලැබුණු පසු අනුමානය ස්වයංක්‍රීයව සකස් වේ."
+                                            else "ඊළඟ අනුමානය සකස් කිරීමට API sync එක බලාපොරොත්තුවෙන්.",
+                                            style = MaterialTheme.typography.bodySmall
+                                        )
                                     } else {
-                                        Text("සුරැකි අනුමානය: " + String.format(Locale.US, "%.2fx", pendingForecast.predicted),
+                                        Text("ස්වයංක්‍රීය අනුමානය: " + String.format(Locale.US, "%.2fx", pendingForecast.predicted),
                                             style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                                        Text("දත්ත sample: ${pendingForecast.sampleCount} rounds • අනුමානය වෙනස් නොකර සුරැකී ඇත.",
+                                        Text("අදාළ round එක: Round ID " + pendingForecast.sourceRoundId + " ට පසුව එන පළමු round එක.",
                                             style = MaterialTheme.typography.bodySmall)
-                                        Text("ඊළඟ API sync එකේදී මෙම අනුමානයෙන් පසු අවසන් වූ පළමු 1xBet Aviator round එක ස්වයංක්‍රීයව සසඳනු ඇත.",
+                                        Text("ඉලක්ක round ID එක API ප්‍රතිඵලය ලැබුණු පසු තහවුරු වේ • දත්ත sample: " +
+                                            pendingForecast.sampleCount + " rounds.",
                                             style = MaterialTheme.typography.bodySmall)
                                     }
                                     forecastMessage?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
                                     val completedForecasts = forecastHistory.filter { it.actual != null }
                                     if (completedForecasts.isNotEmpty()) {
                                         val meanAbsoluteError = completedForecasts.map { kotlin.math.abs(it.predicted - (it.actual ?: it.predicted)) }.average()
+                                        val meanAccuracy = completedForecasts.map { forecastAccuracyPercent(it.predicted, it.actual ?: it.predicted) }.average()
                                         val within10 = completedForecasts.count {
                                             val actual = it.actual ?: it.predicted
                                             kotlin.math.abs(it.predicted - actual) / actual <= 0.10
@@ -391,21 +402,32 @@ class MainActivity : ComponentActivity() {
                                             kotlin.math.abs(it.predicted - actual) / actual <= 0.25
                                         }
                                         Text("අනුමාන නිරවද්‍යතා වාර්තාව", fontWeight = FontWeight.SemiBold)
-                                        Text("සසඳා අවසන් rounds: ${completedForecasts.size} • සාමාන්‍ය absolute error: " +
+                                        Text("සසඳා අවසන් rounds: ${completedForecasts.size} • සාමාන්‍ය දෝෂය: " +
                                             String.format(Locale.US, "%.2fx", meanAbsoluteError), style = MaterialTheme.typography.bodySmall)
-                                        Text("සැබෑ අගයට 10% ඇතුළත: $within10 • 25% ඇතුළත: $within25",
+                                        Text("සාමාන්‍ය round ගැළපීම: " + String.format(Locale.US, "%.1f%%", meanAccuracy) +
+                                            " • 10% ඇතුළත: $within10 • 25% ඇතුළත: $within25",
                                             style = MaterialTheme.typography.bodySmall)
+                                        Text("ගැළපීම = 100% − සැබෑ අගයට සාපේක්ෂ දෝෂය (අවම 0%). මෙය ජයග්‍රහණ සම්භාවිතාවක් නොවේ.",
+                                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     }
                                     if (forecastHistory.isNotEmpty()) {
                                         Text("අවසන් අනුමාන", fontWeight = FontWeight.SemiBold)
                                         forecastHistory.take(5).forEach { record ->
                                             val actual = record.actual
-                                            val resultText = if (actual == null) "ප්‍රතිඵලය බලාපොරොත්තුවෙන්" else {
+                                            val resultText = if (actual == null) {
+                                                "ප්‍රතිඵලය බලාපොරොත්තුවෙන්"
+                                            } else {
                                                 val diff = kotlin.math.abs(record.predicted - actual)
-                                                "සැබෑ ${String.format(Locale.US, "%.2fx", actual)} • වෙනස ${String.format(Locale.US, "%.2fx", diff)}"
+                                                val accuracy = forecastAccuracyPercent(record.predicted, actual)
+                                                "Round ID " + (record.targetRoundId ?: "නොදනී") + " • සැබෑ " +
+                                                    String.format(Locale.US, "%.2fx", actual) + " • දෝෂය " +
+                                                    String.format(Locale.US, "%.2fx", diff) + " • ගැළපීම " +
+                                                    String.format(Locale.US, "%.1f%%", accuracy)
                                             }
-                                            Text("අනුමානය ${String.format(Locale.US, "%.2fx", record.predicted)} → $resultText",
+                                            Text("Source Round " + (record.sourceRoundId ?: "නොදනී") + " • අනුමානය " +
+                                                String.format(Locale.US, "%.2fx", record.predicted),
                                                 style = MaterialTheme.typography.bodySmall)
+                                            Text(resultText, style = MaterialTheme.typography.bodySmall)
                                         }
                                     }
                                 }
@@ -453,7 +475,8 @@ class MainActivity : ComponentActivity() {
                     actual = actualValue.takeIf { it.isFinite() },
                     settledAt = settledValue.takeIf { it > 0L },
                     sourceRoundId = item.optString("sourceRoundId").takeIf { it.isNotBlank() },
-                    actualRoundId = item.optString("actualRoundId").takeIf { it.isNotBlank() }
+                    targetRoundId = (item.optString("targetRoundId").takeIf { it.isNotBlank() }
+                        ?: item.optString("actualRoundId").takeIf { it.isNotBlank() })
                 )
             }.filter { it.predicted.isFinite() && it.predicted >= 1.0 && it.sampleCount >= 1 }
         }.getOrDefault(emptyList())
@@ -469,7 +492,7 @@ class MainActivity : ComponentActivity() {
                 put("actual", record.actual ?: JSONObject.NULL)
                 put("settledAt", record.settledAt ?: JSONObject.NULL)
                 put("sourceRoundId", record.sourceRoundId ?: JSONObject.NULL)
-                put("actualRoundId", record.actualRoundId ?: JSONObject.NULL)
+                put("targetRoundId", record.targetRoundId ?: JSONObject.NULL)
             })
         }
         getPreferences(MODE_PRIVATE).edit().putString("forecast_history", array.toString()).apply()
@@ -611,6 +634,12 @@ private fun analyzeExternalPatterns(roundsNewestFirst: List<ExternalRound>): Ext
 }
 
 private fun percentText(rate: Double): String = String.format(Locale.US, "%.1f%%", rate * 100.0)
+
+private fun forecastAccuracyPercent(predicted: Double, actual: Double): Double {
+    if (!predicted.isFinite() || !actual.isFinite() || predicted < 1.0 || actual < 1.0) return 0.0
+    val relativeError = kotlin.math.abs(predicted - actual) / actual
+    return ((1.0 - relativeError) * 100.0).coerceIn(0.0, 100.0)
+}
 
 private fun parseApiTimestamp(value: String): java.time.Instant? {
     val normalized = value.trim().replace(" ", "T")
