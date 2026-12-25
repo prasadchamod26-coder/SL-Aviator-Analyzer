@@ -11,7 +11,7 @@ android {
         minSdk = 26
         targetSdk = 35
         versionCode = 7
-        versionName = "0.1.6" // Release automation trigger
+        versionName = "0.1.6" // Release automation retry after lifecycle compile fix
     }
     signingConfigs {
         create("release") {
