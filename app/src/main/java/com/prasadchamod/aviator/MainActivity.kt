@@ -70,7 +70,6 @@ class MainActivity : ComponentActivity() {
                 var externalLoading by remember { mutableStateOf(false) }
                 var gameDataApiKey by remember { mutableStateOf("") }
                 val forecastHistory = remember { mutableStateListOf<ForecastRecord>().apply { addAll(loadForecasts()) } }
-                var actualEntry by remember { mutableStateOf("") }
                 var forecastMessage by remember { mutableStateOf<String?>(null) }
 
                 suspend fun refreshExternalHistory() {
@@ -317,7 +316,7 @@ class MainActivity : ComponentActivity() {
                                     Text("අවසන් rounds 30 හෝ තිබෙන සියලු rounds වල median අගය මත පදනම් වූ baseline estimate එකක්. මෙය ජයග්‍රහණ සංඥාවක් නොවේ.",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    val pendingForecast = forecastHistory.firstOrNull { it.actual == null }
+                                    val pendingForecast = forecastHistory.firstOrNull { it.actual == null && it.sourceRoundId != null }
                                     if (pendingForecast == null) {
                                         Button(
                                             onClick = {
