@@ -22,7 +22,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -49,7 +51,6 @@ private data class ForecastRecord(
 
 class MainActivity : ComponentActivity() {
     private var downloadMonitorJob: Job? = null
-    private var activityResumed by mutableStateOf(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -223,13 +224,12 @@ class MainActivity : ComponentActivity() {
 
                 LaunchedEffect(Unit) { checkUpdate() }
 
-                LaunchedEffect(gameDataApiKey, autoSyncEnabled, activityResumed) {
-                    if (autoSyncEnabled && activityResumed && gameDataApiKey.isNotBlank()) {
-                        refreshExternalHistory()
-                        while (isActive) {
-                            delay(600_000L)
-                            if (activityResumed && autoSyncEnabled && gameDataApiKey.isNotBlank()) {
+                LaunchedEffect(gameDataApiKey, autoSyncEnabled) {
+                    if (autoSyncEnabled && gameDataApiKey.isNotBlank()) {
+                        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                            while (isActive) {
                                 refreshExternalHistory()
+                                delay(600_000L)
                             }
                         }
                     }
@@ -525,7 +525,6 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        activityResumed = true
         val prefs = getPreferences(MODE_PRIVATE)
         val waitingUrl = prefs.getString("pending_update_url", null)
         if (waitingUrl != null &&
@@ -573,7 +572,6 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onPause() {
-        activityResumed = false
         downloadMonitorJob?.cancel()
         downloadMonitorJob = null
         super.onPause()
