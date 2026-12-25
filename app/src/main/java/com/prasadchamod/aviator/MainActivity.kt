@@ -35,13 +35,15 @@ import java.net.URL
 import java.util.Locale
 
 private data class AppUpdate(val version: String, val apkUrl: String)
-private data class ExternalRound(val multiplier: Double, val timeUtc: String)
+private data class ExternalRound(val roundId: String, val multiplier: Double, val timeUtc: String)
 private data class ForecastRecord(
     val createdAt: Long,
     val predicted: Double,
     val sampleCount: Int,
     val actual: Double? = null,
-    val settledAt: Long? = null
+    val settledAt: Long? = null,
+    val sourceRoundId: String? = null,
+    val actualRoundId: String? = null
 )
 
 class MainActivity : ComponentActivity() {
@@ -66,40 +68,82 @@ class MainActivity : ComponentActivity() {
                 var externalRounds by remember { mutableStateOf<List<ExternalRound>>(emptyList()) }
                 var externalStatus by remember { mutableStateOf("බාහිර දත්ත ලබාගෙන නැහැ.") }
                 var externalLoading by remember { mutableStateOf(false) }
+                var gameDataApiKey by remember { mutableStateOf("") }
                 val forecastHistory = remember { mutableStateListOf<ForecastRecord>().apply { addAll(loadForecasts()) } }
                 var actualEntry by remember { mutableStateOf("") }
                 var forecastMessage by remember { mutableStateOf<String?>(null) }
 
                 suspend fun refreshExternalHistory() {
+                    val apiKey = gameDataApiKey.trim()
+                    if (apiKey.isBlank()) {
+                        externalStatus = "GameData365 API key එක ඇතුළත් කරන්න."
+                        return
+                    }
                     externalLoading = true
-                    externalStatus = "GameData365 වෙතින් දත්ත ලබාගනිමින්…"
+                    externalStatus = "1xBet Aviator API දත්ත ලබාගනිමින්…"
                     try {
                         val fetched = withContext(Dispatchers.IO) {
-                            val connection = URL("https://gamedata365.com/games/aviator_1x").openConnection() as HttpURLConnection
-                            try {
-                                connection.requestMethod = "GET"
-                                connection.connectTimeout = 12000
-                                connection.readTimeout = 12000
-                                connection.setRequestProperty("User-Agent", "SL-Aviator-Analyzer/0.1")
-                                connection.setRequestProperty("Accept", "text/html")
-                                if (connection.responseCode != 200) error("HTTP " + connection.responseCode)
-                                val html = connection.inputStream.bufferedReader().use { it.readText() }
-                                val grid = Regex("""(?s)<ol class="cr2-tiles"[^>]*>(.*?)</ol>""").find(html)?.groupValues?.get(1)
-                                    ?: error("Public history section not found")
-                                val tilePattern = Regex("title=\"([0-9]+(?:\\.[0-9]+)?)×\\s*·\\s*([0-9:]+)\"")
-                                val rounds = tilePattern.findAll(grid).mapNotNull { match ->
-                                    val multiplier = match.groupValues[1].toDoubleOrNull()
-                                    val time = match.groupValues[2]
-                                    if (multiplier != null && multiplier >= 1.0) ExternalRound(multiplier, time) else null
-                                }.toList()
-                                if (rounds.isEmpty()) error("No rounds found in public history")
-                                rounds
-                            } finally { connection.disconnect() }
+                            fun getJson(url: String): JSONObject {
+                                val connection = URL(url).openConnection() as HttpURLConnection
+                                try {
+                                    connection.requestMethod = "GET"
+                                    connection.connectTimeout = 15000
+                                    connection.readTimeout = 15000
+                                    connection.setRequestProperty("X-API-Key", apiKey)
+                                    connection.setRequestProperty("Accept", "application/json")
+                                    connection.setRequestProperty("User-Agent", "SL-Aviator-Analyzer/0.1.6")
+                                    val code = connection.responseCode
+                                    val body = (if (code in 200..299) connection.inputStream else connection.errorStream)
+                                        ?.bufferedReader()?.use { it.readText() } ?: ""
+                                    if (code !in 200..299) {
+                                        val message = runCatching { JSONObject(body).optString("message") }.getOrDefault("")
+                                        error("GameData365 HTTP $code " + message)
+                                    }
+                                    return JSONObject(body)
+                                } finally { connection.disconnect() }
+                            }
+                            val live = getJson("https://api.gamedata365.com/v1/crash/live")
+                            val games = live.optJSONArray("games") ?: JSONArray()
+                            val target = (0 until games.length()).map { games.getJSONObject(it) }
+                                .firstOrNull { it.optString("game_name").equals("1xBet Aviator", ignoreCase = true) }
+                                ?: error("ඔබගේ API plan එකට 1xBet Aviator table එක ඇතුළත් නැහැ.")
+                            if (target.optBoolean("stale", false)) error("1xBet Aviator feed එක stale වෙලා.")
+                            val gameId = target.optString("game_id")
+                            if (gameId.isBlank()) error("API response එකේ game_id නැහැ.")
+                            val encodedId = java.net.URLEncoder.encode(gameId, "UTF-8")
+                            val history = getJson("https://api.gamedata365.com/v1/crash/history?game=$encodedId&limit=50")
+                            val roundsJson = history.optJSONArray("rounds")
+                                ?: history.optJSONArray("results")
+                                ?: error("API history response එකේ rounds list එක හමු වුණේ නැහැ.")
+                            val rounds = (0 until roundsJson.length()).mapNotNull { i ->
+                                val item = roundsJson.optJSONObject(i) ?: return@mapNotNull null
+                                val id = item.optString("round_id")
+                                val multiplier = item.optDouble("multiplier", Double.NaN)
+                                val time = item.optString("timestamp")
+                                if (id.isNotBlank() && multiplier.isFinite() && multiplier >= 1.0)
+                                    ExternalRound(id, multiplier, time) else null
+                            }.distinctBy { it.roundId }
+                            if (rounds.isEmpty()) error("1xBet Aviator history එක හිස්.")
+                            rounds
                         }
                         externalRounds = fetched
-                        externalStatus = "සාර්ථකයි: " + fetched.size + " rounds • UTC වේලාවන්"
+                        val pendingIndex = forecastHistory.indexOfFirst { it.actual == null && it.sourceRoundId != null }
+                        if (pendingIndex >= 0) {
+                            val pending = forecastHistory[pendingIndex]
+                            val afterForecast = fetched.filter { it.roundId != pending.sourceRoundId }
+                                .filter { round -> parseUtcMillis(round.timeUtc) > pending.createdAt }
+                                .minByOrNull { parseUtcMillis(it.timeUtc) }
+                            if (afterForecast != null) {
+                                forecastHistory[pendingIndex] = pending.copy(actual = afterForecast.multiplier,
+                                    settledAt = System.currentTimeMillis(), actualRoundId = afterForecast.roundId)
+                                saveForecasts(forecastHistory.toList())
+                                forecastMessage = "API ප්‍රතිඵලය ස්වයංක්‍රීයව සසඳා සුරැකුවා: " +
+                                    String.format(Locale.US, "%.2fx", afterForecast.multiplier)
+                            }
+                        }
+                        externalStatus = "සාර්ථකයි: 1xBet Aviator • " + fetched.size + " rounds • API"
                     } catch (e: Exception) {
-                        externalStatus = "දත්ත ලබාගැනීම අසාර්ථකයි: " + (e.message ?: "Internet පරීක්ෂා කරන්න")
+                        externalStatus = "API දත්ත ලබාගැනීම අසාර්ථකයි: " + (e.message ?: "Internet පරීක්ෂා කරන්න")
                     } finally { externalLoading = false }
                 }
 
@@ -147,7 +191,7 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
-                LaunchedEffect(Unit) { checkUpdate(); refreshExternalHistory() }
+                LaunchedEffect(Unit) { checkUpdate() }
 
                 Surface(Modifier.fillMaxSize()) {
                     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -218,10 +262,13 @@ class MainActivity : ComponentActivity() {
                         Card {
                             Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                                 Text("බාහිර 1XBET Aviator දත්ත", fontWeight = FontWeight.SemiBold)
-                                Text("මූලාශ්‍රය: GameData365 • Spribe 1xBet Aviator • අවසන් rounds 50", style = MaterialTheme.typography.bodySmall)
-                                Text("මෙය 1XBET හි ඔබේම table එක නොවිය හැක. ඔබේ පුද්ගලික Round History එකට එකතු නොකර වෙනම පෙන්වයි.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text("මූලාශ්‍රය: GameData365 API • 1xBet Aviator (Spribe) • අවසන් rounds 50", style = MaterialTheme.typography.bodySmall)
+                                Text("API එකෙන් 1xBet Aviator නමට ගැළපෙන table එක පමණක් තෝරයි. API key එක app එකේ මතකයේ පමණක් තබයි; app එක වසා දැමූ විට නැවත ඇතුළත් කරන්න.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                OutlinedTextField(value = gameDataApiKey, onValueChange = { gameDataApiKey = it },
+                                    label = { Text("GameData365 API key") }, singleLine = true,
+                                    modifier = Modifier.fillMaxWidth())
                                 Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    OutlinedButton(onClick = { lifecycleScope.launch { refreshExternalHistory() } }, enabled = !externalLoading) { Text(if (externalLoading) "Loading…" else "Refresh public data") }
+                                    OutlinedButton(onClick = { lifecycleScope.launch { refreshExternalHistory() } }, enabled = !externalLoading) { Text(if (externalLoading) "Loading…" else "API sync") }
                                     Text(externalStatus, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
                                 }
                                 if (externalRounds.isNotEmpty()) {
@@ -282,10 +329,11 @@ class MainActivity : ComponentActivity() {
                                                     val estimate = if (sample.size % 2 == 0) {
                                                         (sample[middle - 1] + sample[middle]) / 2.0
                                                     } else sample[middle]
-                                                    forecastHistory.add(0, ForecastRecord(System.currentTimeMillis(), estimate, sample.size))
+                                                    forecastHistory.add(0, ForecastRecord(System.currentTimeMillis(), estimate, sample.size,
+                                                        sourceRoundId = externalRounds.firstOrNull()?.roundId))
                                                     while (forecastHistory.size > 200) forecastHistory.removeAt(forecastHistory.lastIndex)
                                                     saveForecasts(forecastHistory.toList())
-                                                    forecastMessage = "අනුමානය සුරැකුවා. Round එක අවසන් වූ පසු සැබෑ multiplier එක ඇතුළත් කරන්න."
+                                                    forecastMessage = "අනුමානය සුරැකුවා. ඊළඟ API sync එකේ 1xBet Aviator ප්‍රතිඵලය ස්වයංක්‍රීයව සසඳයි."
                                                 }
                                             },
                                             enabled = !externalLoading
@@ -295,28 +343,8 @@ class MainActivity : ComponentActivity() {
                                             style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                                         Text("දත්ත sample: ${pendingForecast.sampleCount} rounds • අනුමානය වෙනස් නොකර සුරැකී ඇත.",
                                             style = MaterialTheme.typography.bodySmall)
-                                        OutlinedTextField(
-                                            value = actualEntry,
-                                            onValueChange = { actualEntry = it; forecastMessage = null },
-                                            label = { Text("Round එකේ සැබෑ multiplier එක") },
-                                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                                            singleLine = true,
-                                            modifier = Modifier.fillMaxWidth()
-                                        )
-                                        Button(onClick = {
-                                            val actual = actualEntry.trim().replace(',', '.').toDoubleOrNull()
-                                            if (actual == null || !actual.isFinite() || actual < 1.0) {
-                                                forecastMessage = "1.00 හෝ ඊට වැඩි නිවැරදි multiplier එකක් ඇතුළත් කරන්න."
-                                            } else {
-                                                val index = forecastHistory.indexOfFirst { it.actual == null }
-                                                if (index >= 0) {
-                                                    forecastHistory[index] = forecastHistory[index].copy(actual = actual, settledAt = System.currentTimeMillis())
-                                                    saveForecasts(forecastHistory.toList())
-                                                    actualEntry = ""
-                                                    forecastMessage = "Round ප්‍රතිඵලය සුරැකුවා. ඊළඟ අනුමානය දැන් සෑදිය හැක."
-                                                }
-                                            }
-                                        }) { Text("ප්‍රතිඵලය සසඳන්න") }
+                                        Text("ඊළඟ API sync එකේදී මෙම අනුමානයෙන් පසු අවසන් වූ පළමු 1xBet Aviator round එක ස්වයංක්‍රීයව සසඳනු ඇත.",
+                                            style = MaterialTheme.typography.bodySmall)
                                     }
                                     forecastMessage?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
                                     val completedForecasts = forecastHistory.filter { it.actual != null }
@@ -391,7 +419,9 @@ class MainActivity : ComponentActivity() {
                     predicted = item.getDouble("predicted"),
                     sampleCount = item.optInt("sampleCount"),
                     actual = actualValue.takeIf { it.isFinite() },
-                    settledAt = settledValue.takeIf { it > 0L }
+                    settledAt = settledValue.takeIf { it > 0L },
+                    sourceRoundId = item.optString("sourceRoundId").takeIf { it.isNotBlank() },
+                    actualRoundId = item.optString("actualRoundId").takeIf { it.isNotBlank() }
                 )
             }.filter { it.predicted.isFinite() && it.predicted >= 1.0 && it.sampleCount >= 1 }
         }.getOrDefault(emptyList())
@@ -406,6 +436,8 @@ class MainActivity : ComponentActivity() {
                 put("sampleCount", record.sampleCount)
                 put("actual", record.actual ?: JSONObject.NULL)
                 put("settledAt", record.settledAt ?: JSONObject.NULL)
+                put("sourceRoundId", record.sourceRoundId ?: JSONObject.NULL)
+                put("actualRoundId", record.actualRoundId ?: JSONObject.NULL)
             })
         }
         getPreferences(MODE_PRIVATE).edit().putString("forecast_history", array.toString()).apply()
@@ -545,6 +577,10 @@ private fun analyzeExternalPatterns(roundsNewestFirst: List<ExternalRound>): Ext
 }
 
 private fun percentText(rate: Double): String = String.format(Locale.US, "%.1f%%", rate * 100.0)
+
+private fun parseUtcMillis(value: String): Long = runCatching {
+    java.time.Instant.parse(if (value.endsWith("Z")) value else value.replace(" ", "T") + "Z").toEpochMilli()
+}.getOrDefault(0L)
 
 
 private fun isNewerVersion(remote: String, current: String): Boolean {
