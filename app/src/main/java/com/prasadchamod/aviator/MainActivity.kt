@@ -49,6 +49,17 @@ private data class ForecastRecord(
 
 class MainActivity : ComponentActivity() {
     private var downloadMonitorJob: Job? = null
+    private var activityResumed by mutableStateOf(false)
+
+    override fun onResume() {
+        super.onResume()
+        activityResumed = true
+    }
+
+    override fun onPause() {
+        activityResumed = false
+        super.onPause()
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -70,10 +81,12 @@ class MainActivity : ComponentActivity() {
                 var externalStatus by remember { mutableStateOf("බාහිර දත්ත ලබාගෙන නැහැ.") }
                 var externalLoading by remember { mutableStateOf(false) }
                 var gameDataApiKey by remember { mutableStateOf("") }
+                var autoSyncEnabled by remember { mutableStateOf(false) }
                 val forecastHistory = remember { mutableStateListOf<ForecastRecord>().apply { addAll(loadForecasts()) } }
                 var forecastMessage by remember { mutableStateOf<String?>(null) }
 
                 suspend fun refreshExternalHistory() {
+                    if (externalLoading) return
                     val apiKey = gameDataApiKey.trim()
                     if (apiKey.isBlank()) {
                         externalStatus = "GameData365 API key එක ඇතුළත් කරන්න."
@@ -197,6 +210,18 @@ class MainActivity : ComponentActivity() {
 
                 LaunchedEffect(Unit) { checkUpdate() }
 
+                LaunchedEffect(gameDataApiKey, autoSyncEnabled, activityResumed) {
+                    if (autoSyncEnabled && activityResumed && gameDataApiKey.isNotBlank()) {
+                        refreshExternalHistory()
+                        while (isActive) {
+                            delay(600_000L)
+                            if (activityResumed && autoSyncEnabled && gameDataApiKey.isNotBlank()) {
+                                refreshExternalHistory()
+                            }
+                        }
+                    }
+                }
+
                 Surface(Modifier.fillMaxSize()) {
                     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Text("SL Aviator Analyzer", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
@@ -271,6 +296,19 @@ class MainActivity : ComponentActivity() {
                                 OutlinedTextField(value = gameDataApiKey, onValueChange = { gameDataApiKey = it },
                                     label = { Text("GameData365 API key") }, visualTransformation = PasswordVisualTransformation(), singleLine = true,
                                     modifier = Modifier.fillMaxWidth())
+                                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    Switch(checked = autoSyncEnabled,
+                                        onCheckedChange = { autoSyncEnabled = it },
+                                        enabled = gameDataApiKey.isNotBlank())
+                                    Column(Modifier.weight(1f)) {
+                                        Text("ස්වයංක්‍රීය දත්ත ලබාගැනීම", fontWeight = FontWeight.Medium)
+                                        Text(if (autoSyncEnabled) "App එක විවෘතව තිබියදී මිනිත්තු 10කට වරක් sync වේ." else "ON කළ විට app එක විවෘතව තිබියදී මිනිත්තු 10කට වරක් sync වේ.",
+                                            style = MaterialTheme.typography.bodySmall)
+                                    }
+                                }
+                                Text("සටහන: මෙය app එක ඉදිරියේ විවෘතව තිබෙන විට පමණයි. Free API key එකේ requests 300/month සීමාව ඉක්මවිය හැක; auto sync සඳහා ප්‍රමාණවත් quota ඇති plan එකක් භාවිතා කරන්න.",
+                                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     OutlinedButton(onClick = { lifecycleScope.launch { refreshExternalHistory() } }, enabled = !externalLoading) { Text(if (externalLoading) "Loading…" else "API sync") }
                                     Text(externalStatus, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
