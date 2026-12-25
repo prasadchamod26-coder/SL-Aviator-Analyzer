@@ -20,6 +20,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.Dispatchers
@@ -132,6 +133,7 @@ class MainActivity : ComponentActivity() {
                             val afterForecast = fetched.filter { it.roundId != pending.sourceRoundId }
                                 .filter { round -> parseUtcMillis(round.timeUtc) > pending.createdAt }
                                 .minByOrNull { parseUtcMillis(it.timeUtc) }
+                                ?.takeIf { parseUtcMillis(it.timeUtc) - pending.createdAt <= 60_000L }
                             if (afterForecast != null) {
                                 forecastHistory[pendingIndex] = pending.copy(actual = afterForecast.multiplier,
                                     settledAt = System.currentTimeMillis(), actualRoundId = afterForecast.roundId)
@@ -139,6 +141,9 @@ class MainActivity : ComponentActivity() {
                                 forecastMessage = "API ප්‍රතිඵලය ස්වයංක්‍රීයව සසඳා සුරැකුවා: " +
                                     String.format(Locale.US, "%.2fx", afterForecast.multiplier)
                             }
+                        }
+                        if (pendingIndex >= 0 && forecastHistory[pendingIndex].actual == null) {
+                            forecastMessage = "පළමු round එක සීමිත history එකෙන් මඟහැරී තිබිය හැක. වැරදි round එකකට සසඳා නැහැ; මෙම අනුමානය auto-settle කළ නොහැක."
                         }
                         externalStatus = "සාර්ථකයි: 1xBet Aviator • " + fetched.size + " rounds • API"
                     } catch (e: Exception) {
@@ -264,7 +269,7 @@ class MainActivity : ComponentActivity() {
                                 Text("මූලාශ්‍රය: GameData365 API • 1xBet Aviator (Spribe) • අවසන් rounds 50", style = MaterialTheme.typography.bodySmall)
                                 Text("API එකෙන් 1xBet Aviator නමට ගැළපෙන table එක පමණක් තෝරයි. API key එක app එකේ මතකයේ පමණක් තබයි; app එක වසා දැමූ විට නැවත ඇතුළත් කරන්න.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 OutlinedTextField(value = gameDataApiKey, onValueChange = { gameDataApiKey = it },
-                                    label = { Text("GameData365 API key") }, singleLine = true,
+                                    label = { Text("GameData365 API key") }, visualTransformation = PasswordVisualTransformation(), singleLine = true,
                                     modifier = Modifier.fillMaxWidth())
                                 Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     OutlinedButton(onClick = { lifecycleScope.launch { refreshExternalHistory() } }, enabled = !externalLoading) { Text(if (externalLoading) "Loading…" else "API sync") }
