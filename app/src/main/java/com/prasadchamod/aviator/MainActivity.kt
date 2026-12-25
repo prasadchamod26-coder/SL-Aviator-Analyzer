@@ -148,7 +148,7 @@ class MainActivity : ComponentActivity() {
                 LaunchedEffect(Unit) { checkUpdate(); refreshExternalHistory() }
 
                 Surface(Modifier.fillMaxSize()) {
-                    Column(Modifier.fillMaxSize().padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Text("SL Aviator Analyzer", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
                         Text("Version ${BuildConfig.VERSION_NAME} • Round history • Local analysis", style = MaterialTheme.typography.bodyMedium)
 
@@ -356,8 +356,8 @@ class MainActivity : ComponentActivity() {
                         if (history.isEmpty()) {
                             Text("තවම දත්ත නැහැ. Multiplier එකක් ඇතුළත් කර Add ඔබන්න.")
                         } else {
-                            LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                itemsIndexed(history.toList().asReversed()) { index, value ->
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                history.toList().asReversed().forEachIndexed { index, value ->
                                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                         Text("#" + (count - index))
                                         Text(String.format(Locale.US, "%.2fx", value), fontWeight = FontWeight.Medium)
