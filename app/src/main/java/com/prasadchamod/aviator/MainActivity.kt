@@ -308,7 +308,7 @@ class MainActivity : ComponentActivity() {
                                     Text("Loaded: " + externalRounds.size + " • Average: " + String.format(Locale.US, "%.2fx", externalAverage), style = MaterialTheme.typography.bodySmall)
                                     externalRounds.take(10).forEachIndexed { index, round ->
                                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                            Text("#" + (index + 1) + " • " + round.timeUtc + " UTC", style = MaterialTheme.typography.bodySmall)
+                                            Text("#" + (index + 1) + " • " + formatSriLankaTime(round.timeUtc) + " SLT", style = MaterialTheme.typography.bodySmall)
                                             Text(String.format(Locale.US, "%.2fx", round.multiplier), fontWeight = FontWeight.Medium)
                                         }
                                     }
@@ -612,9 +612,22 @@ private fun analyzeExternalPatterns(roundsNewestFirst: List<ExternalRound>): Ext
 
 private fun percentText(rate: Double): String = String.format(Locale.US, "%.1f%%", rate * 100.0)
 
-private fun parseUtcMillis(value: String): Long = runCatching {
-    java.time.Instant.parse(if (value.endsWith("Z")) value else value.replace(" ", "T") + "Z").toEpochMilli()
-}.getOrDefault(0L)
+private fun parseApiTimestamp(value: String): java.time.Instant? {
+    val normalized = value.trim().replace(" ", "T")
+    return runCatching { java.time.Instant.parse(normalized) }.getOrNull()
+        ?: runCatching { java.time.OffsetDateTime.parse(normalized).toInstant() }.getOrNull()
+        ?: runCatching { java.time.LocalDateTime.parse(normalized).toInstant(java.time.ZoneOffset.UTC) }.getOrNull()
+}
+
+private fun formatSriLankaTime(value: String): String {
+    val instant = parseApiTimestamp(value) ?: return value
+    val formatter = java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss", Locale.US)
+        .withZone(java.time.ZoneId.of("Asia/Colombo"))
+    return formatter.format(instant)
+}
+
+private fun parseUtcMillis(value: String): Long =
+    parseApiTimestamp(value)?.toEpochMilli() ?: 0L
 
 
 private fun isNewerVersion(remote: String, current: String): Boolean {
