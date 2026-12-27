@@ -72,7 +72,7 @@ object OnDeviceMlResearch {
         val baselineMae = baselineErrors.average()
         val baselinePrediction = median(values.takeLast(30))
         val modelPrediction = predict(selectedCandidate, values) ?: baselinePrediction
-        val accepted = modelMae <= baselineMae * (1.0 - MIN_GAIN)
+        val accepted = baselineMae > 1e-12 && modelMae < baselineMae * (1.0 - MIN_GAIN)
 
         return OnDeviceMlReport(
             sampleCount = values.size,
