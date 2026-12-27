@@ -31,12 +31,13 @@ class ForecastIntelligenceTest {
     }
 
     @Test fun reportsProbabilityBandsAndDriftDiagnostics() {
-        val values = (1..100).map { if (it <= 50) 1.2 else 3.0 }.reversed()
+        val values = (1..100).map { if (it <= 80) 1.2 else 3.0 }.reversed()
         val result = ForecastIntelligence.analyze(values)!!
         assertEquals(100, result.historicalProbabilities.sampleCount)
         assertEquals(4, result.historicalProbabilities.bands.size)
         assertTrue(result.drift.recentBelow2Rate in 0.0..1.0)
         assertTrue(result.drift.priorBelow2Rate in 0.0..1.0)
+        assertTrue(result.drift.detected)
     }
 
     @Test fun ignoresInvalidValuesAndHandlesLargeMultipliers() {
