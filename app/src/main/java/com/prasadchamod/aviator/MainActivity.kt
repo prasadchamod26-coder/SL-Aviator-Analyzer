@@ -152,7 +152,7 @@ class MainActivity : ComponentActivity() {
                             if (learning != null && !learning.shouldAbstain) {
                                 forecastHistory.add(0, ForecastRecord(
                                     createdAt = System.currentTimeMillis(),
-                                    predicted = learning.predicted,
+                                    predicted = learning.prediction,
                                     sampleCount = archive.size,
                                     sourceRoundId = latestRound.roundId,
                                     method = learning.selectedMethod,
