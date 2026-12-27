@@ -29,6 +29,7 @@ data class ForecastIntelligenceResult(
     val drift: DriftReport,
     val confidenceScore: Int,
     val confidenceLabel: String,
+    val shouldAbstain: Boolean,
     val historicalProbabilities: AccuracyAnalyticsResult
 )
 
@@ -134,6 +135,7 @@ object ForecastIntelligence {
             drift = drift,
             confidenceScore = confidence,
             confidenceLabel = label,
+            shouldAbstain = confidence < 25,
             historicalProbabilities = AccuracyAnalytics.analyze(values) ?: return null
         )
     }
