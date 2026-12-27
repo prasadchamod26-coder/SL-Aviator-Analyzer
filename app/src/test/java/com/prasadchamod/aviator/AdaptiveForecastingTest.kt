@@ -16,6 +16,8 @@ class AdaptiveForecastingTest {
         assertTrue(result.predicted >= 1.0)
         assertTrue(result.observations >= 8)
         assertTrue(result.candidateResults.any { it.method == "Expanding median (baseline)" })
+        assertTrue(result.candidateResults.any { it.method == "EWMA 0.25" })
+        assertTrue(result.candidateResults.any { it.method == "Median 25" })
     }
 
     @Test fun filtersInvalidValuesAndDoesNotCrash() {
