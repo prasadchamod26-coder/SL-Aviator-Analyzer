@@ -47,7 +47,10 @@ private data class ForecastRecord(
     val settledAt: Long? = null,
     val sourceRoundId: String? = null,
     val targetRoundId: String? = null,
-    val method: String = "Legacy baseline"
+    val method: String = "Legacy baseline",
+    val baselinePredicted: Double? = null,
+    val confidenceScore: Int? = null,
+    val confidenceLabel: String? = null
 )
 
 class MainActivity : ComponentActivity() {
@@ -145,19 +148,22 @@ class MainActivity : ComponentActivity() {
                         val latestRound = fetched.first()
                         val alreadyForecastForLatest = forecastHistory.any { it.sourceRoundId == latestRound.roundId }
                         if (!hasPendingForecast && !alreadyForecastForLatest) {
-                            val learning = if (archive.size >= 100) AdaptiveForecasting.analyze(archive.map { it.multiplier }) else null
+                            val learning = if (archive.size >= 100) ForecastIntelligence.analyze(archive.map { it.multiplier }) else null
                             if (learning != null) {
                                 forecastHistory.add(0, ForecastRecord(
                                     createdAt = System.currentTimeMillis(),
                                     predicted = learning.predicted,
                                     sampleCount = archive.size,
                                     sourceRoundId = latestRound.roundId,
-                                    method = learning.selectedMethod
+                                    method = learning.selectedMethod,
+                                    baselinePredicted = learning.baselinePrediction,
+                                    confidenceScore = learning.confidenceScore,
+                                    confidenceLabel = learning.confidenceLabel
                                 ))
                                 while (forecastHistory.size > 200) forecastHistory.removeAt(forecastHistory.lastIndex)
                                 saveForecasts(forecastHistory.toList())
-                                forecastMessage = "පරීක්ෂණ තත්ත්වය: " + (if (learning.validationPassed) "holdout පරීක්ෂණය සමත්" else "baseline භාවිත කළා") +
-                                    " • Holdout දෝෂය: " + String.format(Locale.US, "%.3f", learning.validationSelectedError) +
+                                forecastMessage = "Ensemble holdout: " + (if (learning.ensembleAccepted) "සමත්" else "baseline භාවිත කළා") +
+                                    " • Holdout log-error: " + String.format(Locale.US, "%.3f", learning.holdoutLogError) +
                                     " • Round " + latestRound.roundId + " ට පසු ඊළඟ round එක සඳහා."
                             } else {
                                 forecastMessage = "විශ්වාසදායක baseline අනුමානයකට අවම rounds 100ක් අවශ්‍යයි. දත්ත එකතු වෙමින් පවතී."
@@ -394,6 +400,7 @@ class MainActivity : ComponentActivity() {
                                             style = MaterialTheme.typography.bodySmall)
                                     }
                                     val learningReport = AdaptiveForecasting.analyze(externalRounds.map { it.multiplier })
+                                    val intelligenceReport = ForecastIntelligence.analyze(externalRounds.map { it.multiplier })
                                     Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
                                         Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                                             Text("Adaptive Learning • ක්‍රමය වැඩිදියුණු කිරීම", fontWeight = FontWeight.SemiBold)
@@ -568,7 +575,10 @@ class MainActivity : ComponentActivity() {
                     sourceRoundId = item.optString("sourceRoundId").takeIf { it.isNotBlank() },
                     targetRoundId = (item.optString("targetRoundId").takeIf { it.isNotBlank() }
                         ?: item.optString("actualRoundId").takeIf { it.isNotBlank() }),
-                    method = item.optString("method", "Legacy baseline")
+                    method = item.optString("method", "Legacy baseline"),
+                    baselinePredicted = item.optDouble("baselinePredicted", Double.NaN).takeIf { it.isFinite() && it >= 1.0 },
+                    confidenceScore = item.optInt("confidenceScore", -1).takeIf { it >= 0 },
+                    confidenceLabel = item.optString("confidenceLabel").takeIf { it.isNotBlank() }
                 )
             }.filter { it.predicted.isFinite() && it.predicted >= 1.0 && it.sampleCount >= 1 }
         }.getOrDefault(emptyList())
@@ -586,6 +596,9 @@ class MainActivity : ComponentActivity() {
                 put("sourceRoundId", record.sourceRoundId ?: JSONObject.NULL)
                 put("targetRoundId", record.targetRoundId ?: JSONObject.NULL)
                 put("method", record.method)
+                put("baselinePredicted", record.baselinePredicted ?: JSONObject.NULL)
+                put("confidenceScore", record.confidenceScore ?: JSONObject.NULL)
+                put("confidenceLabel", record.confidenceLabel ?: JSONObject.NULL)
             })
         }
         getPreferences(MODE_PRIVATE).edit().putString("forecast_history", array.toString()).apply()
