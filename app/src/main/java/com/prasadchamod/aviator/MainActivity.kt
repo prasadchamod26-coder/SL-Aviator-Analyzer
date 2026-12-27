@@ -102,12 +102,7 @@ class MainActivity : ComponentActivity() {
                                     val id = item.optString("roundId")
                                     val multiplier = item.optDouble("crashPoint", Double.NaN)
                                     val rawTime = item.opt("crashedAt")
-                                    val timestamp = when (rawTime) {
-                                        is Number -> rawTime.toLong()
-                                        is String -> rawTime.toLongOrNull()
-                                            ?: parseApiTimestamp(rawTime)?.toEpochMilli() ?: 0L
-                                        else -> 0L
-                                    }
+                                    val timestamp = normalizeApiTimestampMillis(rawTime)
                                     val time = if (timestamp > 0L)
                                         java.time.Instant.ofEpochMilli(timestamp).toString() else ""
                                     if (id.isNotBlank() && multiplier.isFinite() && multiplier >= 1.0)
@@ -125,9 +120,15 @@ class MainActivity : ComponentActivity() {
                         val pendingIndex = forecastHistory.indexOfFirst { it.actual == null && it.sourceRoundId != null }
                         if (pendingIndex >= 0) {
                             val pending = forecastHistory[pendingIndex]
-                            val afterForecast = fetched.filter { it.roundId != pending.sourceRoundId }
-                                .filter { round -> parseUtcMillis(round.timeUtc) > pending.createdAt }
-                                .minByOrNull { parseUtcMillis(it.timeUtc) }
+                            val sourceIndex = fetched.indexOfFirst { it.roundId == pending.sourceRoundId }
+                            // The API returns recent rounds newest-first. Prefer round order over device/API clocks.
+                            val afterForecast = if (sourceIndex > 0) {
+                                fetched[sourceIndex - 1]
+                            } else {
+                                fetched.filter { it.roundId != pending.sourceRoundId }
+                                    .filter { round -> parseUtcMillis(round.timeUtc) > pending.createdAt }
+                                    .minByOrNull { parseUtcMillis(it.timeUtc) }
+                            }
                             if (afterForecast != null) {
                                 forecastHistory[pendingIndex] = pending.copy(
                                     actual = afterForecast.multiplier,
@@ -724,6 +725,19 @@ private fun forecastAccuracyPercent(predicted: Double, actual: Double): Double {
     if (!predicted.isFinite() || !actual.isFinite() || predicted < 1.0 || actual < 1.0) return 0.0
     val relativeError = kotlin.math.abs(predicted - actual) / actual
     return ((1.0 - relativeError) * 100.0).coerceIn(0.0, 100.0)
+}
+
+private fun normalizeApiTimestampMillis(value: Any?): Long {
+    val numeric = when (value) {
+        is Number -> value.toLong()
+        is String -> value.trim().toLongOrNull()
+        else -> null
+    }
+    if (numeric != null) {
+        // Crashon may return Unix seconds or milliseconds.
+        return if (numeric in 1L..99_999_999_999L) numeric * 1000L else numeric
+    }
+    return (value as? String)?.let { parseApiTimestamp(it)?.toEpochMilli() } ?: 0L
 }
 
 private fun parseApiTimestamp(value: String): java.time.Instant? {
