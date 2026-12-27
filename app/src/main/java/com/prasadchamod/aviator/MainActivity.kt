@@ -156,7 +156,8 @@ class MainActivity : ComponentActivity() {
                                 ))
                                 while (forecastHistory.size > 200) forecastHistory.removeAt(forecastHistory.lastIndex)
                                 saveForecasts(forecastHistory.toList())
-                                forecastMessage = "Adaptive අනුමානය සුරැකුවා • " + learning.selectedMethod +
+                                forecastMessage = "පරීක්ෂණ තත්ත්වය: " + (if (learning.validationPassed) "holdout පරීක්ෂණය සමත්" else "baseline භාවිත කළා") +
+                                    " • Holdout දෝෂය: " + String.format(Locale.US, "%.3f", learning.validationSelectedError) +
                                     " • Round " + latestRound.roundId + " ට පසු ඊළඟ round එක සඳහා."
                             } else {
                                 forecastMessage = "විශ්වාසදායක baseline අනුමානයකට අවම rounds 100ක් අවශ්‍යයි. දත්ත එකතු වෙමින් පවතී."
@@ -397,16 +398,20 @@ class MainActivity : ComponentActivity() {
                                         Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                                             Text("Adaptive Learning • ක්‍රමය වැඩිදියුණු කිරීම", fontWeight = FontWeight.SemiBold)
                                             if (learningReport == null) {
-                                                Text("Backtest පරීක්ෂණයට අවම rounds 18ක් අවශ්‍යයි. නමුත් අලුත් අනුමානයක් සෑදීමට සුරැකි rounds 100ක් අවශ්‍යයි.", style = MaterialTheme.typography.bodySmall)
+                                                Text("Walk-forward calibration සහ ස්වාධීන holdout validation සඳහා ප්‍රමාණවත් rounds තවම නැහැ. අලුත් අනුමානයක් සෑදීමට සුරැකි rounds 100ක් අවශ්‍යයි.", style = MaterialTheme.typography.bodySmall)
                                             } else {
                                                 Text("තෝරාගත් ක්‍රමය: " + learningReport.selectedMethod, fontWeight = FontWeight.Medium)
-                                                Text("පරීක්ෂා කළ rounds: " + learningReport.observations +
-                                                    " • Baseline දෝෂය: " + String.format(Locale.US, "%.1f%%", learningReport.baselineRelativeError * 100.0) +
-                                                    " • තෝරාගත් දෝෂය: " + String.format(Locale.US, "%.1f%%", learningReport.selectedRelativeError * 100.0),
+                                                Text("Calibration tests: " + learningReport.observations +
+                                                    " • Baseline log-error: " + String.format(Locale.US, "%.3f", learningReport.baselineRelativeError) +
+                                                    " • Selected log-error: " + String.format(Locale.US, "%.3f", learningReport.selectedRelativeError),
                                                     style = MaterialTheme.typography.bodySmall)
-                                                Text("Baseline එකට සාපේක්ෂ වෙනස: " +
-                                                    String.format(Locale.US, "%.1f%%", learningReport.improvementPercent) +
-                                                    " • මෙය historical backtest එකක් පමණයි.",
+                                                Text("ස්වාධීන Holdout: " + learningReport.validationObservations + " tests • Baseline " +
+                                                    String.format(Locale.US, "%.3f", learningReport.validationBaselineError) +
+                                                    " • Selected " + String.format(Locale.US, "%.3f", learningReport.validationSelectedError) +
+                                                    " • " + if (learningReport.validationPassed) "පරීක්ෂණය සමත්" else "baseline තෝරාගත්තා",
+                                                    style = MaterialTheme.typography.bodySmall)
+                                                Text("Calibration වෙනස: " + String.format(Locale.US, "%.1f%%", learningReport.improvementPercent) +
+                                                    " • දෝෂය = mean absolute log-ratio; අඩු අගය වඩා හොඳයි.",
                                                     style = MaterialTheme.typography.bodySmall)
                                                 learningReport.candidateResults.forEach { candidate ->
                                                     Text(candidate.method + ": " +
@@ -415,7 +420,7 @@ class MainActivity : ComponentActivity() {
                                                         style = MaterialTheme.typography.bodySmall)
                                                 }
                                             }
-                                            Text("අලුත් ක්‍රමයක් baseline එකට වඩා අවම 3%කින් හොඳ බව rounds 8කට වැඩි පරීක්ෂණයකින් නොපෙන්වුවහොත් baseline එකම භාවිත කරයි.",
+                                            Text("අලුත් ක්‍රමයක් calibration කොටසෙත්, වෙනම නොදුටු holdout කොටසෙත් baseline එකට වඩා අවම 3%කින් හොඳ නොවුණොත් baseline එකම භාවිත කරයි.",
                                                 style = MaterialTheme.typography.bodySmall,
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant)
                                         }
