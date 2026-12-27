@@ -446,7 +446,7 @@ class MainActivity : ComponentActivity() {
                                                     " • Holdout log-error: " + String.format(Locale.US, "%.3f", intelligenceReport.holdoutLogError) +
                                                     " • Baseline holdout: " + String.format(Locale.US, "%.3f", intelligenceReport.baselineHoldoutLogError), style = MaterialTheme.typography.bodySmall)
                                                 Text("Diagnostic confidence: " + intelligenceReport.confidenceLabel + " (" + intelligenceReport.confidenceScore + "/100)" +
-                                                    " • " + if (intelligenceReport.shouldAbstain) "අනුමානය නිකුත් නොකරයි" else "අනුමානය සකස් කළ හැක" +
+                                                    " • " + (if (intelligenceReport.shouldAbstain) "අනුමානය නිකුත් නොකරයි" else "අනුමානය සකස් කළ හැක") +
                                                     " • Model disagreement: " + String.format(Locale.US, "%.3f", intelligenceReport.ensembleDispersion), style = MaterialTheme.typography.bodySmall)
                                                 Text("Trend / drift: " + intelligenceReport.drift.message +
                                                     " • පෙර <2x: " + percentText(intelligenceReport.drift.priorBelow2Rate) +
