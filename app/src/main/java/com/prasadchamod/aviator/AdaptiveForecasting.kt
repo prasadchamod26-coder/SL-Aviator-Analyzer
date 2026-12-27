@@ -96,7 +96,7 @@ object AdaptiveForecasting {
             .drop(splitIndex).average()
 
         // Require independent holdout improvement too; otherwise use the baseline.
-        val validationPassed = proposed.method == baselineCalibration.method ||
+        val validationPassed = proposed.method != baselineCalibration.method &&
             proposedValidation <= baselineValidation * (1.0 - MIN_IMPROVEMENT)
         val selectedMethod = if (validationPassed) proposed.method else baselineCalibration.method
         val selectedCandidate = candidates.first { it.method == selectedMethod }
