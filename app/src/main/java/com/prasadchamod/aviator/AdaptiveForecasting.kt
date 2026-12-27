@@ -1,4 +1,4 @@
-package com.prasadchamod26.aviator
+package com.prasadchamod.aviator
 
 import kotlin.math.abs
 import kotlin.math.ln
