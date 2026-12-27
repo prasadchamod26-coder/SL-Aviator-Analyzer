@@ -506,7 +506,8 @@ class MainActivity : ComponentActivity() {
                     settledAt = settledValue.takeIf { it > 0L },
                     sourceRoundId = item.optString("sourceRoundId").takeIf { it.isNotBlank() },
                     targetRoundId = (item.optString("targetRoundId").takeIf { it.isNotBlank() }
-                        ?: item.optString("actualRoundId").takeIf { it.isNotBlank() })
+                        ?: item.optString("actualRoundId").takeIf { it.isNotBlank() }),
+                    method = item.optString("method", "Legacy baseline")
                 )
             }.filter { it.predicted.isFinite() && it.predicted >= 1.0 && it.sampleCount >= 1 }
         }.getOrDefault(emptyList())
@@ -522,7 +523,8 @@ class MainActivity : ComponentActivity() {
                 put("actual", record.actual ?: JSONObject.NULL)
                 put("settledAt", record.settledAt ?: JSONObject.NULL)
                 put("sourceRoundId", record.sourceRoundId ?: JSONObject.NULL)
-                put("targetRoundId", record.targetRoundId ?: JSONObject.NULL)\n                put("method", record.method)
+                put("targetRoundId", record.targetRoundId ?: JSONObject.NULL)
+                put("method", record.method)
             })
         }
         getPreferences(MODE_PRIVATE).edit().putString("forecast_history", array.toString()).apply()
