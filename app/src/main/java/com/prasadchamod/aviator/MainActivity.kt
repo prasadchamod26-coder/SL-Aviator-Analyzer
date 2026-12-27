@@ -490,6 +490,7 @@ class MainActivity : ComponentActivity() {
                                         val meanLogError = completedForecasts.map { kotlin.math.abs(kotlin.math.ln(it.predicted / (it.actual ?: it.predicted))) }.average()
                                         val comparableBaseline = completedForecasts.filter { it.baselinePredicted != null }
                                         val baselineMeanLogError = comparableBaseline.map { kotlin.math.abs(kotlin.math.ln((it.baselinePredicted ?: it.predicted) / (it.actual ?: it.predicted))) }.average()
+                                        val pairedSelectedMeanLogError = comparableBaseline.map { kotlin.math.abs(kotlin.math.ln(it.predicted / (it.actual ?: it.predicted))) }.average()
                                         val meanAccuracy = completedForecasts.map { forecastAccuracyPercent(it.predicted, it.actual ?: it.predicted) }.average()
                                         val within10 = completedForecasts.count {
                                             val actual = it.actual ?: it.predicted
@@ -503,7 +504,7 @@ class MainActivity : ComponentActivity() {
                                         Text("සසඳා අවසන් rounds: ${completedForecasts.size} • සාමාන්‍ය absolute error: " +
                                             String.format(Locale.US, "%.2fx", meanAbsoluteError) + " • mean log-error: " + String.format(Locale.US, "%.3f", meanLogError), style = MaterialTheme.typography.bodySmall)
                                         if (comparableBaseline.isNotEmpty()) {
-                                            Text("Live benchmark • selected: " + String.format(Locale.US, "%.3f", meanLogError) +
+                                            Text("Live paired benchmark • selected: " + String.format(Locale.US, "%.3f", pairedSelectedMeanLogError) +
                                                 " • expanding baseline: " + String.format(Locale.US, "%.3f", baselineMeanLogError) +
                                                 " • paired forecasts: " + comparableBaseline.size, style = MaterialTheme.typography.bodySmall)
                                         }
