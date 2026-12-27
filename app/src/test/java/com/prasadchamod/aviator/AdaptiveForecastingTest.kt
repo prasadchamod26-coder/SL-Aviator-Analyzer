@@ -9,7 +9,8 @@ class AdaptiveForecastingTest {
     }
 
     @Test fun returnsFiniteForecastAndOutOfSampleScores() {
-        val rounds = (1..25).map { if (it % 3 == 0) 3.2 else 1.4 }.reversed()
+        // Median 25 needs 25 training rounds plus at least 8 out-of-sample rounds.
+        val rounds = (1..40).map { if (it % 3 == 0) 3.2 else 1.4 }.reversed()
         val result = AdaptiveForecasting.analyze(rounds)
         assertNotNull(result)
         assertTrue(result!!.predicted.isFinite())
