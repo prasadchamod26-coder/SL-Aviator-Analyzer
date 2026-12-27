@@ -398,6 +398,9 @@ class MainActivity : ComponentActivity() {
                                         Text("ඉලක්ක round ID එක API ප්‍රතිඵලය ලැබුණු පසු තහවුරු වේ • දත්ත sample: " +
                                             pendingForecast.sampleCount + " rounds.",
                                             style = MaterialTheme.typography.bodySmall)
+                                        pendingForecast.confidenceLabel?.let { label ->
+                                            Text("Diagnostic confidence: $label (" + (pendingForecast.confidenceScore ?: 0) + "/100) • මෙය ජයග්‍රහණ සම්භාවිතාවක් නොවේ.", style = MaterialTheme.typography.bodySmall)
+                                        }
                                     }
                                     val learningReport = AdaptiveForecasting.analyze(externalRounds.map { it.multiplier })
                                     val intelligenceReport = ForecastIntelligence.analyze(externalRounds.map { it.multiplier })
@@ -432,6 +435,28 @@ class MainActivity : ComponentActivity() {
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant)
                                         }
                                     }
+                                    if (intelligenceReport != null) {
+                                        Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
+                                            Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                                                Text("Forecast Intelligence v0.4 • Smart Ensemble", fontWeight = FontWeight.SemiBold)
+                                                Text("තෝරාගත් ක්‍රමය: " + intelligenceReport.selectedMethod + " • " + if (intelligenceReport.ensembleAccepted) "Ensemble holdout සමත්" else "Baseline fallback", style = MaterialTheme.typography.bodySmall)
+                                                Text("Calibration log-error: " + String.format(Locale.US, "%.3f", intelligenceReport.calibrationLogError) +
+                                                    " • Holdout log-error: " + String.format(Locale.US, "%.3f", intelligenceReport.holdoutLogError) +
+                                                    " • Baseline holdout: " + String.format(Locale.US, "%.3f", intelligenceReport.baselineHoldoutLogError), style = MaterialTheme.typography.bodySmall)
+                                                Text("Diagnostic confidence: " + intelligenceReport.confidenceLabel + " (" + intelligenceReport.confidenceScore + "/100)" +
+                                                    " • Model disagreement: " + String.format(Locale.US, "%.3f", intelligenceReport.ensembleDispersion), style = MaterialTheme.typography.bodySmall)
+                                                Text("Trend / drift: " + intelligenceReport.drift.message +
+                                                    " • පෙර <2x: " + percentText(intelligenceReport.drift.priorBelow2Rate) +
+                                                    " • අලුත් <2x: " + percentText(intelligenceReport.drift.recentBelow2Rate), style = MaterialTheme.typography.bodySmall)
+                                                Text("Ensemble weights (calibration errors අනුව):", fontWeight = FontWeight.Medium, style = MaterialTheme.typography.bodySmall)
+                                                intelligenceReport.weights.forEach { weight ->
+                                                    Text(weight.method + ": " + String.format(Locale.US, "%.1f%%", weight.weight * 100.0) +
+                                                        " • log-error " + String.format(Locale.US, "%.3f", weight.calibrationLogError), style = MaterialTheme.typography.bodySmall)
+                                                }
+                                                Text("මෙම confidence ලකුණ sample ප්‍රමාණය, holdout, model එකඟතාව සහ drift මත පදනම් වූ diagnostics පමණයි; ඊළඟ round එකේ ජයග්‍රහණ සම්භාවිතාවක් නොවේ.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                            }
+                                        }
+                                    }
                                     val calibration = AccuracyAnalytics.analyze(externalRounds.map { it.multiplier })
                                     Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
                                         Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -459,6 +484,9 @@ class MainActivity : ComponentActivity() {
                                     val completedForecasts = forecastHistory.filter { it.actual != null }
                                     if (completedForecasts.isNotEmpty()) {
                                         val meanAbsoluteError = completedForecasts.map { kotlin.math.abs(it.predicted - (it.actual ?: it.predicted)) }.average()
+                                        val meanLogError = completedForecasts.map { kotlin.math.abs(kotlin.math.ln(it.predicted / (it.actual ?: it.predicted))) }.average()
+                                        val comparableBaseline = completedForecasts.filter { it.baselinePredicted != null }
+                                        val baselineMeanLogError = comparableBaseline.map { kotlin.math.abs(kotlin.math.ln((it.baselinePredicted ?: it.predicted) / (it.actual ?: it.predicted))) }.average()
                                         val meanAccuracy = completedForecasts.map { forecastAccuracyPercent(it.predicted, it.actual ?: it.predicted) }.average()
                                         val within10 = completedForecasts.count {
                                             val actual = it.actual ?: it.predicted
@@ -469,8 +497,13 @@ class MainActivity : ComponentActivity() {
                                             kotlin.math.abs(it.predicted - actual) / actual <= 0.25
                                         }
                                         Text("අනුමාන නිරවද්‍යතා වාර්තාව", fontWeight = FontWeight.SemiBold)
-                                        Text("සසඳා අවසන් rounds: ${completedForecasts.size} • සාමාන්‍ය දෝෂය: " +
-                                            String.format(Locale.US, "%.2fx", meanAbsoluteError), style = MaterialTheme.typography.bodySmall)
+                                        Text("සසඳා අවසන් rounds: ${completedForecasts.size} • සාමාන්‍ය absolute error: " +
+                                            String.format(Locale.US, "%.2fx", meanAbsoluteError) + " • mean log-error: " + String.format(Locale.US, "%.3f", meanLogError), style = MaterialTheme.typography.bodySmall)
+                                        if (comparableBaseline.isNotEmpty()) {
+                                            Text("Live benchmark • selected: " + String.format(Locale.US, "%.3f", meanLogError) +
+                                                " • expanding baseline: " + String.format(Locale.US, "%.3f", baselineMeanLogError) +
+                                                " • paired forecasts: " + comparableBaseline.size, style = MaterialTheme.typography.bodySmall)
+                                        }
                                         Text("සාමාන්‍ය round ගැළපීම: " + String.format(Locale.US, "%.1f%%", meanAccuracy) +
                                             " • 10% ඇතුළත: $within10 • 25% ඇතුළත: $within25",
                                             style = MaterialTheme.typography.bodySmall)
