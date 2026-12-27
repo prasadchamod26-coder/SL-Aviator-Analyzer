@@ -149,7 +149,7 @@ class MainActivity : ComponentActivity() {
                         val alreadyForecastForLatest = forecastHistory.any { it.sourceRoundId == latestRound.roundId }
                         if (!hasPendingForecast && !alreadyForecastForLatest) {
                             val learning = if (archive.size >= 100) ForecastIntelligence.analyze(archive.map { it.multiplier }) else null
-                            if (learning != null) {
+                            if (learning != null && !learning.shouldAbstain) {
                                 forecastHistory.add(0, ForecastRecord(
                                     createdAt = System.currentTimeMillis(),
                                     predicted = learning.predicted,
@@ -166,7 +166,9 @@ class MainActivity : ComponentActivity() {
                                     " • Holdout log-error: " + String.format(Locale.US, "%.3f", learning.holdoutLogError) +
                                     " • Round " + latestRound.roundId + " ට පසු ඊළඟ round එක සඳහා."
                             } else {
-                                forecastMessage = "විශ්වාසදායක baseline අනුමානයකට අවම rounds 100ක් අවශ්‍යයි. දත්ත එකතු වෙමින් පවතී."
+                                forecastMessage = if (learning?.shouldAbstain == true)
+                                    "අඩු diagnostics confidence නිසා අනුමානය නිකුත් නොකළා (abstain). තවත් දත්ත එකතු කරන්න."
+                                else "විශ්ලේෂණයට අවම rounds 100ක් අවශ්‍යයි. දත්ත එකතු වෙමින් පවතී."
                             }
                         } else if (hasPendingForecast && pendingIndex >= 0 &&
                             forecastHistory[pendingIndex].actual == null) {
@@ -444,6 +446,7 @@ class MainActivity : ComponentActivity() {
                                                     " • Holdout log-error: " + String.format(Locale.US, "%.3f", intelligenceReport.holdoutLogError) +
                                                     " • Baseline holdout: " + String.format(Locale.US, "%.3f", intelligenceReport.baselineHoldoutLogError), style = MaterialTheme.typography.bodySmall)
                                                 Text("Diagnostic confidence: " + intelligenceReport.confidenceLabel + " (" + intelligenceReport.confidenceScore + "/100)" +
+                                                    " • " + if (intelligenceReport.shouldAbstain) "අනුමානය නිකුත් නොකරයි" else "අනුමානය සකස් කළ හැක" +
                                                     " • Model disagreement: " + String.format(Locale.US, "%.3f", intelligenceReport.ensembleDispersion), style = MaterialTheme.typography.bodySmall)
                                                 Text("Trend / drift: " + intelligenceReport.drift.message +
                                                     " • පෙර <2x: " + percentText(intelligenceReport.drift.priorBelow2Rate) +
