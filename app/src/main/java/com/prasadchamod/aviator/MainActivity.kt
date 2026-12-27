@@ -47,7 +47,10 @@ private data class ForecastRecord(
     val settledAt: Long? = null,
     val sourceRoundId: String? = null,
     val targetRoundId: String? = null,
-    val method: String = "Legacy baseline"
+    val method: String = "Legacy baseline",
+    val baselinePredicted: Double? = null,
+    val confidenceScore: Int? = null,
+    val confidenceLabel: String? = null
 )
 
 class MainActivity : ComponentActivity() {
@@ -145,22 +148,27 @@ class MainActivity : ComponentActivity() {
                         val latestRound = fetched.first()
                         val alreadyForecastForLatest = forecastHistory.any { it.sourceRoundId == latestRound.roundId }
                         if (!hasPendingForecast && !alreadyForecastForLatest) {
-                            val learning = if (archive.size >= 100) AdaptiveForecasting.analyze(archive.map { it.multiplier }) else null
-                            if (learning != null) {
+                            val learning = if (archive.size >= 100) ForecastIntelligence.analyze(archive.map { it.multiplier }) else null
+                            if (learning != null && !learning.shouldAbstain) {
                                 forecastHistory.add(0, ForecastRecord(
                                     createdAt = System.currentTimeMillis(),
-                                    predicted = learning.predicted,
+                                    predicted = learning.prediction,
                                     sampleCount = archive.size,
                                     sourceRoundId = latestRound.roundId,
-                                    method = learning.selectedMethod
+                                    method = learning.selectedMethod,
+                                    baselinePredicted = learning.baselinePrediction,
+                                    confidenceScore = learning.confidenceScore,
+                                    confidenceLabel = learning.confidenceLabel
                                 ))
                                 while (forecastHistory.size > 200) forecastHistory.removeAt(forecastHistory.lastIndex)
                                 saveForecasts(forecastHistory.toList())
-                                forecastMessage = "පරීක්ෂණ තත්ත්වය: " + (if (learning.validationPassed) "holdout පරීක්ෂණය සමත්" else "baseline භාවිත කළා") +
-                                    " • Holdout දෝෂය: " + String.format(Locale.US, "%.3f", learning.validationSelectedError) +
+                                forecastMessage = "Ensemble holdout: " + (if (learning.ensembleAccepted) "සමත්" else "baseline භාවිත කළා") +
+                                    " • Holdout log-error: " + String.format(Locale.US, "%.3f", learning.holdoutLogError) +
                                     " • Round " + latestRound.roundId + " ට පසු ඊළඟ round එක සඳහා."
                             } else {
-                                forecastMessage = "විශ්වාසදායක baseline අනුමානයකට අවම rounds 100ක් අවශ්‍යයි. දත්ත එකතු වෙමින් පවතී."
+                                forecastMessage = if (learning?.shouldAbstain == true)
+                                    "අඩු diagnostics confidence නිසා අනුමානය නිකුත් නොකළා (abstain). තවත් දත්ත එකතු කරන්න."
+                                else "විශ්ලේෂණයට අවම rounds 100ක් අවශ්‍යයි. දත්ත එකතු වෙමින් පවතී."
                             }
                         } else if (hasPendingForecast && pendingIndex >= 0 &&
                             forecastHistory[pendingIndex].actual == null) {
@@ -392,8 +400,12 @@ class MainActivity : ComponentActivity() {
                                         Text("ඉලක්ක round ID එක API ප්‍රතිඵලය ලැබුණු පසු තහවුරු වේ • දත්ත sample: " +
                                             pendingForecast.sampleCount + " rounds.",
                                             style = MaterialTheme.typography.bodySmall)
+                                        pendingForecast.confidenceLabel?.let { label ->
+                                            Text("Diagnostic confidence: $label (" + (pendingForecast.confidenceScore ?: 0) + "/100) • මෙය ජයග්‍රහණ සම්භාවිතාවක් නොවේ.", style = MaterialTheme.typography.bodySmall)
+                                        }
                                     }
                                     val learningReport = AdaptiveForecasting.analyze(externalRounds.map { it.multiplier })
+                                    val intelligenceReport = ForecastIntelligence.analyze(externalRounds.map { it.multiplier })
                                     Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
                                         Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                                             Text("Adaptive Learning • ක්‍රමය වැඩිදියුණු කිරීම", fontWeight = FontWeight.SemiBold)
@@ -425,6 +437,29 @@ class MainActivity : ComponentActivity() {
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant)
                                         }
                                     }
+                                    if (intelligenceReport != null) {
+                                        Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
+                                            Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                                                Text("Forecast Intelligence v0.4 • Smart Ensemble", fontWeight = FontWeight.SemiBold)
+                                                Text("තෝරාගත් ක්‍රමය: " + intelligenceReport.selectedMethod + " • " + if (intelligenceReport.ensembleAccepted) "Ensemble holdout සමත්" else "Baseline fallback", style = MaterialTheme.typography.bodySmall)
+                                                Text("Calibration log-error: " + String.format(Locale.US, "%.3f", intelligenceReport.calibrationLogError) +
+                                                    " • Holdout log-error: " + String.format(Locale.US, "%.3f", intelligenceReport.holdoutLogError) +
+                                                    " • Baseline holdout: " + String.format(Locale.US, "%.3f", intelligenceReport.baselineHoldoutLogError), style = MaterialTheme.typography.bodySmall)
+                                                Text("Diagnostic confidence: " + intelligenceReport.confidenceLabel + " (" + intelligenceReport.confidenceScore + "/100)" +
+                                                    " • " + (if (intelligenceReport.shouldAbstain) "අනුමානය නිකුත් නොකරයි" else "අනුමානය සකස් කළ හැක") +
+                                                    " • Model disagreement: " + String.format(Locale.US, "%.3f", intelligenceReport.ensembleDispersion), style = MaterialTheme.typography.bodySmall)
+                                                Text("Trend / drift: " + intelligenceReport.drift.message +
+                                                    " • පෙර <2x: " + percentText(intelligenceReport.drift.priorBelow2Rate) +
+                                                    " • අලුත් <2x: " + percentText(intelligenceReport.drift.recentBelow2Rate), style = MaterialTheme.typography.bodySmall)
+                                                Text("Ensemble weights (calibration errors අනුව):", fontWeight = FontWeight.Medium, style = MaterialTheme.typography.bodySmall)
+                                                intelligenceReport.weights.forEach { weight ->
+                                                    Text(weight.method + ": " + String.format(Locale.US, "%.1f%%", weight.weight * 100.0) +
+                                                        " • log-error " + String.format(Locale.US, "%.3f", weight.calibrationLogError), style = MaterialTheme.typography.bodySmall)
+                                                }
+                                                Text("මෙම confidence ලකුණ sample ප්‍රමාණය, holdout, model එකඟතාව සහ drift මත පදනම් වූ diagnostics පමණයි; ඊළඟ round එකේ ජයග්‍රහණ සම්භාවිතාවක් නොවේ.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                            }
+                                        }
+                                    }
                                     val calibration = AccuracyAnalytics.analyze(externalRounds.map { it.multiplier })
                                     Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
                                         Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -452,6 +487,10 @@ class MainActivity : ComponentActivity() {
                                     val completedForecasts = forecastHistory.filter { it.actual != null }
                                     if (completedForecasts.isNotEmpty()) {
                                         val meanAbsoluteError = completedForecasts.map { kotlin.math.abs(it.predicted - (it.actual ?: it.predicted)) }.average()
+                                        val meanLogError = completedForecasts.map { kotlin.math.abs(kotlin.math.ln(it.predicted / (it.actual ?: it.predicted))) }.average()
+                                        val comparableBaseline = completedForecasts.filter { it.baselinePredicted != null }
+                                        val baselineMeanLogError = comparableBaseline.map { kotlin.math.abs(kotlin.math.ln((it.baselinePredicted ?: it.predicted) / (it.actual ?: it.predicted))) }.average()
+                                        val pairedSelectedMeanLogError = comparableBaseline.map { kotlin.math.abs(kotlin.math.ln(it.predicted / (it.actual ?: it.predicted))) }.average()
                                         val meanAccuracy = completedForecasts.map { forecastAccuracyPercent(it.predicted, it.actual ?: it.predicted) }.average()
                                         val within10 = completedForecasts.count {
                                             val actual = it.actual ?: it.predicted
@@ -462,8 +501,13 @@ class MainActivity : ComponentActivity() {
                                             kotlin.math.abs(it.predicted - actual) / actual <= 0.25
                                         }
                                         Text("අනුමාන නිරවද්‍යතා වාර්තාව", fontWeight = FontWeight.SemiBold)
-                                        Text("සසඳා අවසන් rounds: ${completedForecasts.size} • සාමාන්‍ය දෝෂය: " +
-                                            String.format(Locale.US, "%.2fx", meanAbsoluteError), style = MaterialTheme.typography.bodySmall)
+                                        Text("සසඳා අවසන් rounds: ${completedForecasts.size} • සාමාන්‍ය absolute error: " +
+                                            String.format(Locale.US, "%.2fx", meanAbsoluteError) + " • mean log-error: " + String.format(Locale.US, "%.3f", meanLogError), style = MaterialTheme.typography.bodySmall)
+                                        if (comparableBaseline.isNotEmpty()) {
+                                            Text("Live paired benchmark • selected: " + String.format(Locale.US, "%.3f", pairedSelectedMeanLogError) +
+                                                " • expanding baseline: " + String.format(Locale.US, "%.3f", baselineMeanLogError) +
+                                                " • paired forecasts: " + comparableBaseline.size, style = MaterialTheme.typography.bodySmall)
+                                        }
                                         Text("සාමාන්‍ය round ගැළපීම: " + String.format(Locale.US, "%.1f%%", meanAccuracy) +
                                             " • 10% ඇතුළත: $within10 • 25% ඇතුළත: $within25",
                                             style = MaterialTheme.typography.bodySmall)
@@ -568,7 +612,10 @@ class MainActivity : ComponentActivity() {
                     sourceRoundId = item.optString("sourceRoundId").takeIf { it.isNotBlank() },
                     targetRoundId = (item.optString("targetRoundId").takeIf { it.isNotBlank() }
                         ?: item.optString("actualRoundId").takeIf { it.isNotBlank() }),
-                    method = item.optString("method", "Legacy baseline")
+                    method = item.optString("method", "Legacy baseline"),
+                    baselinePredicted = item.optDouble("baselinePredicted", Double.NaN).takeIf { it.isFinite() && it >= 1.0 },
+                    confidenceScore = item.optInt("confidenceScore", -1).takeIf { it >= 0 },
+                    confidenceLabel = item.optString("confidenceLabel").takeIf { it.isNotBlank() }
                 )
             }.filter { it.predicted.isFinite() && it.predicted >= 1.0 && it.sampleCount >= 1 }
         }.getOrDefault(emptyList())
@@ -586,6 +633,9 @@ class MainActivity : ComponentActivity() {
                 put("sourceRoundId", record.sourceRoundId ?: JSONObject.NULL)
                 put("targetRoundId", record.targetRoundId ?: JSONObject.NULL)
                 put("method", record.method)
+                put("baselinePredicted", record.baselinePredicted ?: JSONObject.NULL)
+                put("confidenceScore", record.confidenceScore ?: JSONObject.NULL)
+                put("confidenceLabel", record.confidenceLabel ?: JSONObject.NULL)
             })
         }
         getPreferences(MODE_PRIVATE).edit().putString("forecast_history", array.toString()).apply()
