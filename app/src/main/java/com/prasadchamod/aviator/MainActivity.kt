@@ -9,6 +9,8 @@ import android.os.Environment
 import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -75,6 +77,24 @@ class MainActivity : ComponentActivity() {
                 var externalRounds by remember { mutableStateOf<List<ExternalRound>>(emptyList()) }
                 var externalStatus by remember { mutableStateOf("බාහිර දත්ත ලබාගෙන නැහැ.") }
                 var externalLoading by remember { mutableStateOf(false) }
+                var exportCsvContent by remember { mutableStateOf("") }
+                var exportStatus by remember { mutableStateOf<String?>(null) }
+                val exportRoundsLauncher = rememberLauncherForActivityResult(
+                    ActivityResultContracts.CreateDocument("text/csv")
+                ) { uri ->
+                    if (uri != null) {
+                        runCatching {
+                            contentResolver.openOutputStream(uri)?.bufferedWriter(Charsets.UTF_8)?.use { writer ->
+                                writer.write("\\uFEFF")
+                                writer.write(exportCsvContent)
+                            } ?: error("ගොනුව සුරැකීමට නොහැකි වුණා.")
+                        }.onSuccess {
+                            exportStatus = "CSV ගොනුව සාර්ථකව සුරැකුවා. දැන් එය මෙතැනට upload කරන්න."
+                        }.onFailure { failure ->
+                            exportStatus = "Export අසාර්ථකයි: " + (failure.message ?: "නැවත උත්සාහ කරන්න.")
+                        }
+                    }
+                }
                 var autoSyncEnabled by remember { mutableStateOf(getPreferences(MODE_PRIVATE).getBoolean("crashon_auto_sync", true)) }
                 val forecastHistory = remember { mutableStateListOf<ForecastRecord>().apply { addAll(loadForecasts()) } }
                 var forecastMessage by remember { mutableStateOf<String?>(null) }
@@ -340,6 +360,24 @@ class MainActivity : ComponentActivity() {
                                     Text(externalStatus, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
                                 }
                                 if (externalRounds.isNotEmpty()) {
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                                        Button(onClick = {
+                                            val ordered = externalRounds.sortedBy { parseUtcMillis(it.timeUtc) }
+                                            val rows = ordered.joinToString("\\n") { round ->
+                                                listOf(
+                                                    csvCell(round.roundId),
+                                                    String.format(Locale.US, "%.4f", round.multiplier),
+                                                    csvCell(round.timeUtc),
+                                                    csvCell(formatSriLankaTime(round.timeUtc))
+                                                ).joinToString(",")
+                                            }
+                                            exportCsvContent = "round_id,multiplier,time_utc,time_slt\\n" + rows + "\\n"
+                                            exportStatus = "ගොනුව සුරැකීමට ස්ථානයක් තෝරන්න."
+                                            exportRoundsLauncher.launch("crashon_round_history.csv")
+                                        }) { Text("Export Round History (CSV)") }
+                                        Text("${externalRounds.size} rounds", style = MaterialTheme.typography.bodySmall)
+                                    }
+                                    exportStatus?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
                                     val externalAverage = externalRounds.map { it.multiplier }.average()
                                     Text("දුරකථනයේ සුරැකි rounds: " + externalRounds.size + " • Average: " + String.format(Locale.US, "%.2fx", externalAverage), style = MaterialTheme.typography.bodySmall)
                                     externalRounds.take(10).forEachIndexed { index, round ->
@@ -840,3 +878,6 @@ private fun isNewerVersion(remote: String, current: String): Boolean {
     }
     return false
 }
+
+
+private fun csvCell(value: String): String = "\"" + value.replace("\"", "\"\"") + "\""
