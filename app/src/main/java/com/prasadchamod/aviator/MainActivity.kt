@@ -148,27 +148,28 @@ class MainActivity : ComponentActivity() {
                         val latestRound = fetched.first()
                         val alreadyForecastForLatest = forecastHistory.any { it.sourceRoundId == latestRound.roundId }
                         if (!hasPendingForecast && !alreadyForecastForLatest) {
-                            val learning = if (archive.size >= 100) ForecastIntelligence.analyze(archive.map { it.multiplier }) else null
-                            if (learning != null && !learning.shouldAbstain) {
+                            val unified = UnifiedForecastEngine.analyze(archive.map { it.multiplier })
+                            if (unified != null && !unified.shouldAbstain) {
                                 forecastHistory.add(0, ForecastRecord(
                                     createdAt = System.currentTimeMillis(),
-                                    predicted = learning.prediction,
+                                    predicted = unified.prediction,
                                     sampleCount = archive.size,
                                     sourceRoundId = latestRound.roundId,
-                                    method = learning.selectedMethod,
-                                    baselinePredicted = learning.baselinePrediction,
-                                    confidenceScore = learning.confidenceScore,
-                                    confidenceLabel = learning.confidenceLabel
+                                    method = "Unified: ${unified.selectedModule} / ${unified.selectedMethod}",
+                                    baselinePredicted = unified.baselinePrediction,
+                                    confidenceScore = unified.confidenceScore,
+                                    confidenceLabel = unified.confidenceLabel
                                 ))
                                 while (forecastHistory.size > 200) forecastHistory.removeAt(forecastHistory.lastIndex)
                                 saveForecasts(forecastHistory.toList())
-                                forecastMessage = "Ensemble holdout: " + (if (learning.ensembleAccepted) "සමත්" else "baseline භාවිත කළා") +
-                                    " • Holdout log-error: " + String.format(Locale.US, "%.3f", learning.holdoutLogError) +
+                                forecastMessage = "Unified Forecast: " + unified.selectedModule +
+                                    " • " + (if (unified.accepted) "validated candidate" else "baseline fallback") +
+                                    " • " + unified.confidenceLabel + " diagnostics" +
                                     " • Round " + latestRound.roundId + " ට පසු ඊළඟ round එක සඳහා."
                             } else {
-                                forecastMessage = if (learning?.shouldAbstain == true)
-                                    "අඩු diagnostics confidence නිසා අනුමානය නිකුත් නොකළා (abstain). තවත් දත්ත එකතු කරන්න."
-                                else "විශ්ලේෂණයට අවම rounds 100ක් අවශ්‍යයි. දත්ත එකතු වෙමින් පවතී."
+                                forecastMessage = if (unified?.shouldAbstain == true)
+                                    "අඩු diagnostics confidence නිසා Unified Engine අනුමානය නිකුත් කළේ නැහැ (abstain)."
+                                else "විශ්ලේෂණයට අවම rounds 100ක් සහ ප්‍රමාණවත් holdout දත්ත අවශ්‍යයි. දත්ත එකතු වෙමින් පවතී."
                             }
                         } else if (hasPendingForecast && pendingIndex >= 0 &&
                             forecastHistory[pendingIndex].actual == null) {
@@ -422,6 +423,29 @@ class MainActivity : ComponentActivity() {
                                     }
                                     val learningReport = AdaptiveForecasting.analyze(externalRounds.map { it.multiplier })
                                     val intelligenceReport = ForecastIntelligence.analyze(externalRounds.map { it.multiplier })
+                                    val unifiedReport = UnifiedForecastEngine.analyze(externalRounds.map { it.multiplier })
+                                    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
+                                        Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                                            Text("Unified Forecast Engine • ඒකාබද්ධ විශ්ලේෂණය", fontWeight = FontWeight.SemiBold)
+                                            if (unifiedReport == null) {
+                                                Text("අවම rounds 100ක් සහ ප්‍රමාණවත් chronological holdout දත්ත අවශ්‍යයි.", style = MaterialTheme.typography.bodySmall)
+                                            } else {
+                                                Text("තෝරාගත් මොඩියුලය: ${unifiedReport.selectedModule} • ${unifiedReport.selectedMethod}", fontWeight = FontWeight.Medium)
+                                                Text("තත්ත්වය: " + if (unifiedReport.accepted) "Holdout gate සමත්" else "Baseline fallback", style = MaterialTheme.typography.bodySmall)
+                                                Text("Diagnostic confidence: ${unifiedReport.confidenceLabel} (${unifiedReport.confidenceScore}/100) • ${unifiedReport.sampleCount} rounds", style = MaterialTheme.typography.bodySmall)
+                                                unifiedReport.candidates.forEach { candidate ->
+                                                    Text(candidate.module + ": " +
+                                                        String.format(Locale.US, "%.2f%%", candidate.improvementPercent) +
+                                                        " holdout improvement • " + if (candidate.passed) "සමත්" else "තෝරා නොගත්තා",
+                                                        style = MaterialTheme.typography.bodySmall)
+                                                }
+                                                Text(unifiedReport.message, style = MaterialTheme.typography.bodySmall)
+                                            }
+                                            Text("එක් එක් මොඩියුලය තමන්ගේ chronological holdout පරීක්ෂණයෙන් අවම 3%ක් හොඳ විය යුතුයි. Holdout කාල පරාස වෙනස් විය හැක; මෙය ජයග්‍රහණ සම්භාවිතාවක් නොවේ.",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        }
+                                    }
                                     Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
                                         Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                                             Text("Adaptive Learning • ක්‍රමය වැඩිදියුණු කිරීම", fontWeight = FontWeight.SemiBold)
