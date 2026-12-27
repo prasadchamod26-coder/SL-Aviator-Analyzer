@@ -404,6 +404,22 @@ class MainActivity : ComponentActivity() {
                                             Text("Diagnostic confidence: $label (" + (pendingForecast.confidenceScore ?: 0) + "/100) • මෙය ජයග්‍රහණ සම්භාවිතාවක් නොවේ.", style = MaterialTheme.typography.bodySmall)
                                         }
                                     }
+                                    val onDeviceMlReport = OnDeviceMlResearch.analyze(externalRounds.map { it.multiplier })
+                                    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
+                                        Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                                            Text("On-device ML Research • ස්වයංක්‍රීය පුහුණුව", fontWeight = FontWeight.SemiBold)
+                                            if (onDeviceMlReport == null) {
+                                                Text("ML පරීක්ෂණයට rounds 100ක් සහ ප්‍රමාණවත් chronological holdout දත්ත අවශ්‍යයි. Auto Sync දත්ත ලැබෙන විට app එකම නැවත පුහුණු/පරීක්ෂා කරයි.", style = MaterialTheme.typography.bodySmall)
+                                            } else {
+                                                Text("දත්ත: " + onDeviceMlReport.sampleCount + " rounds • Holdout: " + onDeviceMlReport.holdoutCount + " tests", style = MaterialTheme.typography.bodySmall)
+                                                Text("තෝරාගත් ක්‍රමය: " + if (onDeviceMlReport.accepted) "Ridge ML model" else "Baseline (ML සමත් නැහැ)")
+                                                Text("ML log-MAE: " + String.format(Locale.US, "%.4f", onDeviceMlReport.modelLogMae) +
+                                                    " • Baseline log-MAE: " + String.format(Locale.US, "%.4f", onDeviceMlReport.baselineLogMae), style = MaterialTheme.typography.bodySmall)
+                                                Text(onDeviceMlReport.message, style = MaterialTheme.typography.bodySmall)
+                                            }
+                                            Text("මෙය app එකේම සුරැකි Auto Sync rounds භාවිත කරයි. CSV හෝ upload අවශ්‍ය නැහැ. ප්‍රතිඵලය ඓතිහාසික පරීක්ෂණයක් පමණයි; ඊළඟ multiplier එක සහතික නොකරයි.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        }
+                                    }
                                     val learningReport = AdaptiveForecasting.analyze(externalRounds.map { it.multiplier })
                                     val intelligenceReport = ForecastIntelligence.analyze(externalRounds.map { it.multiplier })
                                     Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
