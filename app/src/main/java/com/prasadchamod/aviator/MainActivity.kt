@@ -537,13 +537,30 @@ class MainActivity : ComponentActivity() {
                                 }
                             }
                         }
+                        val syncedCount = externalRounds.size
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text("Round history", fontWeight = FontWeight.SemiBold)
-                            Text("Newest first ($count)")
+                            Text("Round history • Auto Sync", fontWeight = FontWeight.SemiBold)
+                            Text("Newest first ($syncedCount)")
                         }
-                        if (history.isEmpty()) {
-                            Text("තවම දත්ත නැහැ. Multiplier එකක් ඇතුළත් කර Add ඔබන්න.")
+                        if (externalRounds.isEmpty()) {
+                            Text("ස්වයංක්‍රීය rounds තවම ලැබී නැහැ. Internet සම්බන්ධතාව පරීක්ෂා කර දත්ත යාවත්කාලීන කරන්න.")
                         } else {
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                externalRounds.forEachIndexed { index, round ->
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                        Column(Modifier.weight(1f)) {
+                                            Text("#" + (index + 1) + " • " + round.roundId, style = MaterialTheme.typography.bodySmall)
+                                            Text(formatSriLankaTime(round.timeUtc) + " SLT", style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        }
+                                        Text(String.format(Locale.US, "%.2fx", round.multiplier), fontWeight = FontWeight.Medium)
+                                    }
+                                }
+                            }
+                        }
+                        if (history.isNotEmpty()) {
+                            Divider()
+                            Text("Manual entries ($count)", fontWeight = FontWeight.SemiBold)
                             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                 history.toList().asReversed().forEachIndexed { index, value ->
                                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
