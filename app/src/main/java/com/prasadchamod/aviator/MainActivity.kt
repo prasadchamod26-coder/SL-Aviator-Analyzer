@@ -85,7 +85,7 @@ class MainActivity : ComponentActivity() {
                     if (uri != null) {
                         runCatching {
                             contentResolver.openOutputStream(uri)?.bufferedWriter(Charsets.UTF_8)?.use { writer ->
-                                writer.write("\\uFEFF")
+                                writer.write("\uFEFF")
                                 writer.write(exportCsvContent)
                             } ?: error("ගොනුව සුරැකීමට නොහැකි වුණා.")
                         }.onSuccess {
@@ -363,7 +363,7 @@ class MainActivity : ComponentActivity() {
                                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                                         Button(onClick = {
                                             val ordered = externalRounds.sortedBy { parseUtcMillis(it.timeUtc) }
-                                            val rows = ordered.joinToString("\\n") { round ->
+                                            val rows = ordered.joinToString("\n") { round ->
                                                 listOf(
                                                     csvCell(round.roundId),
                                                     String.format(Locale.US, "%.4f", round.multiplier),
@@ -371,7 +371,7 @@ class MainActivity : ComponentActivity() {
                                                     csvCell(formatSriLankaTime(round.timeUtc))
                                                 ).joinToString(",")
                                             }
-                                            exportCsvContent = "round_id,multiplier,time_utc,time_slt\\n" + rows + "\\n"
+                                            exportCsvContent = "round_id,multiplier,time_utc,time_slt\n" + rows + "\n"
                                             exportStatus = "ගොනුව සුරැකීමට ස්ථානයක් තෝරන්න."
                                             exportRoundsLauncher.launch("crashon_round_history.csv")
                                         }) { Text("Export Round History (CSV)") }
