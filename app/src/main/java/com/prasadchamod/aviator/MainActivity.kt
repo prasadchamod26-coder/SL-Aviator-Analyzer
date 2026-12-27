@@ -46,7 +46,8 @@ private data class ForecastRecord(
     val actual: Double? = null,
     val settledAt: Long? = null,
     val sourceRoundId: String? = null,
-    val targetRoundId: String? = null
+    val targetRoundId: String? = null,
+    val method: String = "Legacy baseline"
 )
 
 class MainActivity : ComponentActivity() {
@@ -142,23 +143,21 @@ class MainActivity : ComponentActivity() {
                         val latestRound = fetched.first()
                         val alreadyForecastForLatest = forecastHistory.any { it.sourceRoundId == latestRound.roundId }
                         if (!hasPendingForecast && !alreadyForecastForLatest) {
-                            val sample = fetched.take(25).map { it.multiplier }.sorted()
-                            if (sample.size >= 10) {
-                                val middle = sample.size / 2
-                                val estimate = if (sample.size % 2 == 0) {
-                                    (sample[middle - 1] + sample[middle]) / 2.0
-                                } else sample[middle]
+                            val learning = AdaptiveForecasting.analyze(fetched.map { it.multiplier })
+                            if (learning != null) {
                                 forecastHistory.add(0, ForecastRecord(
                                     createdAt = System.currentTimeMillis(),
-                                    predicted = estimate,
-                                    sampleCount = sample.size,
-                                    sourceRoundId = latestRound.roundId
+                                    predicted = learning.predicted,
+                                    sampleCount = fetched.size,
+                                    sourceRoundId = latestRound.roundId,
+                                    method = learning.selectedMethod
                                 ))
                                 while (forecastHistory.size > 200) forecastHistory.removeAt(forecastHistory.lastIndex)
                                 saveForecasts(forecastHistory.toList())
-                                forecastMessage = "Baseline අනුමානය සුරැකුවා • Round " + latestRound.roundId + " ට පසු ඊළඟ round එක සඳහා."
+                                forecastMessage = "Adaptive අනුමානය සුරැකුවා • " + learning.selectedMethod +
+                                    " • Round " + latestRound.roundId + " ට පසු ඊළඟ round එක සඳහා."
                             } else {
-                                forecastMessage = "අනුමානයක් සකස් කිරීමට අවම වශයෙන් rounds 10ක් අවශ්‍යයි."
+                                forecastMessage = "ඉගෙනීමේ පරීක්ෂණයට අවම rounds 18ක් අවශ්‍යයි."
                             }
                         } else if (hasPendingForecast && pendingIndex >= 0 &&
                             forecastHistory[pendingIndex].actual == null) {
@@ -391,6 +390,34 @@ class MainActivity : ComponentActivity() {
                                             pendingForecast.sampleCount + " rounds.",
                                             style = MaterialTheme.typography.bodySmall)
                                     }
+                                    val learningReport = AdaptiveForecasting.analyze(externalRounds.map { it.multiplier })
+                                    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
+                                        Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                                            Text("Adaptive Learning • ක්‍රමය වැඩිදියුණු කිරීම", fontWeight = FontWeight.SemiBold)
+                                            if (learningReport == null) {
+                                                Text("ඉගෙනීමේ backtest එකට අවම rounds 18ක් අවශ්‍යයි.", style = MaterialTheme.typography.bodySmall)
+                                            } else {
+                                                Text("තෝරාගත් ක්‍රමය: " + learningReport.selectedMethod, fontWeight = FontWeight.Medium)
+                                                Text("පරීක්ෂා කළ rounds: " + learningReport.observations +
+                                                    " • Baseline දෝෂය: " + String.format(Locale.US, "%.1f%%", learningReport.baselineRelativeError * 100.0) +
+                                                    " • තෝරාගත් දෝෂය: " + String.format(Locale.US, "%.1f%%", learningReport.selectedRelativeError * 100.0),
+                                                    style = MaterialTheme.typography.bodySmall)
+                                                Text("Baseline එකට සාපේක්ෂ වෙනස: " +
+                                                    String.format(Locale.US, "%.1f%%", learningReport.improvementPercent) +
+                                                    " • මෙය historical backtest එකක් පමණයි.",
+                                                    style = MaterialTheme.typography.bodySmall)
+                                                learningReport.candidateResults.forEach { candidate ->
+                                                    Text(candidate.method + ": " +
+                                                        String.format(Locale.US, "%.1f%%", candidate.relativeError * 100.0) +
+                                                        " error / " + candidate.observations + " tests",
+                                                        style = MaterialTheme.typography.bodySmall)
+                                                }
+                                            }
+                                            Text("අලුත් ක්‍රමයක් baseline එකට වඩා අවම 3%කින් හොඳ බව rounds 8කට වැඩි පරීක්ෂණයකින් නොපෙන්වුවහොත් baseline එකම භාවිත කරයි.",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        }
+                                    }
                                     forecastMessage?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
                                     val completedForecasts = forecastHistory.filter { it.actual != null }
                                     if (completedForecasts.isNotEmpty()) {
@@ -495,7 +522,7 @@ class MainActivity : ComponentActivity() {
                 put("actual", record.actual ?: JSONObject.NULL)
                 put("settledAt", record.settledAt ?: JSONObject.NULL)
                 put("sourceRoundId", record.sourceRoundId ?: JSONObject.NULL)
-                put("targetRoundId", record.targetRoundId ?: JSONObject.NULL)
+                put("targetRoundId", record.targetRoundId ?: JSONObject.NULL)\n                put("method", record.method)
             })
         }
         getPreferences(MODE_PRIVATE).edit().putString("forecast_history", array.toString()).apply()

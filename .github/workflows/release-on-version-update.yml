@@ -49,6 +49,6 @@ jobs:
         with:
           tag_name: v${{ steps.version.outputs.name }}
           target_commitish: ${{ github.sha }}
-          name: SL Aviator Analyzer v${{ steps.version.outputs.name }}
+          name: SL Crashon Analyzer v${{ steps.version.outputs.name }}
           files: app-release.apk
           generate_release_notes: true
