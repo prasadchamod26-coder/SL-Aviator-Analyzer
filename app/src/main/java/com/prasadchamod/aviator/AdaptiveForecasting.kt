@@ -30,8 +30,11 @@ object AdaptiveForecasting {
     private data class Candidate(val method: String, val window: Int)
 
     private val candidates = listOf(
+        Candidate("Median 5", 5),
         Candidate("Median 10", 10),
         Candidate("Median 15", 15),
+        Candidate("Median 25", 25),
+        Candidate("EWMA 0.25", -1),
         Candidate("Expanding median (baseline)", 0)
     )
 
@@ -41,11 +44,11 @@ object AdaptiveForecasting {
 
         val evaluated = candidates.mapNotNull { candidate ->
             val errors = mutableListOf<Double>()
-            val firstTest = maxOf(MIN_TRAINING, candidate.window)
+            val firstTest = if (candidate.window < 0) MIN_TRAINING else maxOf(MIN_TRAINING, candidate.window)
             for (index in firstTest until chronological.size) {
-                val start = if (candidate.window == 0) 0 else maxOf(0, index - candidate.window)
+                val start = if (candidate.window <= 0) 0 else maxOf(0, index - candidate.window)
                 val training = chronological.subList(start, index)
-                val predicted = median(training)
+                val predicted = forecast(training, candidate)
                 val actual = chronological[index]
                 errors.add(abs(predicted - actual) / actual)
             }
@@ -59,20 +62,27 @@ object AdaptiveForecasting {
         ) best else baseline
         val selectedCandidate = candidates.first { it.method == selected.method }
         val predictionWindow = selectedCandidate.window
-        val predictionValues = if (predictionWindow == 0) chronological
+        val predictionValues = if (predictionWindow <= 0) chronological
             else chronological.takeLast(predictionWindow)
         val improvement = if (baseline.relativeError <= 0.0) 0.0
             else (baseline.relativeError - selected.relativeError) / baseline.relativeError * 100.0
 
         return AdaptiveLearningResult(
             selectedMethod = selected.method,
-            predicted = median(predictionValues),
+            predicted = forecast(predictionValues, selectedCandidate),
             baselineRelativeError = baseline.relativeError,
             selectedRelativeError = selected.relativeError,
             observations = selected.observations,
             improvementPercent = improvement,
             candidateResults = evaluated
         )
+    }
+
+    private fun forecast(values: List<Double>, candidate: Candidate): Double {
+        if (candidate.window != -1) return median(values)
+        var estimate = values.first()
+        for (value in values.drop(1)) estimate = 0.25 * value + 0.75 * estimate
+        return estimate
     }
 
     private fun median(values: List<Double>): Double {

@@ -120,7 +120,8 @@ class MainActivity : ComponentActivity() {
                                 connection.disconnect()
                             }
                         }
-                        externalRounds = fetched
+                        val archive = mergeRoundArchive(fetched)
+                        externalRounds = archive
                         val pendingIndex = forecastHistory.indexOfFirst { it.actual == null && it.sourceRoundId != null }
                         if (pendingIndex >= 0) {
                             val pending = forecastHistory[pendingIndex]
@@ -143,12 +144,12 @@ class MainActivity : ComponentActivity() {
                         val latestRound = fetched.first()
                         val alreadyForecastForLatest = forecastHistory.any { it.sourceRoundId == latestRound.roundId }
                         if (!hasPendingForecast && !alreadyForecastForLatest) {
-                            val learning = AdaptiveForecasting.analyze(fetched.map { it.multiplier })
+                            val learning = if (archive.size >= 100) AdaptiveForecasting.analyze(archive.map { it.multiplier }) else null
                             if (learning != null) {
                                 forecastHistory.add(0, ForecastRecord(
                                     createdAt = System.currentTimeMillis(),
                                     predicted = learning.predicted,
-                                    sampleCount = fetched.size,
+                                    sampleCount = archive.size,
                                     sourceRoundId = latestRound.roundId,
                                     method = learning.selectedMethod
                                 ))
@@ -157,7 +158,7 @@ class MainActivity : ComponentActivity() {
                                 forecastMessage = "Adaptive අනුමානය සුරැකුවා • " + learning.selectedMethod +
                                     " • Round " + latestRound.roundId + " ට පසු ඊළඟ round එක සඳහා."
                             } else {
-                                forecastMessage = "ඉගෙනීමේ පරීක්ෂණයට අවම rounds 18ක් අවශ්‍යයි."
+                                forecastMessage = "විශ්වාසදායක baseline අනුමානයකට අවම rounds 100ක් අවශ්‍යයි. දත්ත එකතු වෙමින් පවතී."
                             }
                         } else if (hasPendingForecast && pendingIndex >= 0 &&
                             forecastHistory[pendingIndex].actual == null) {
@@ -299,7 +300,7 @@ class MainActivity : ComponentActivity() {
                         Card {
                             Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                                 Text("GameOnWorld CRASHON දත්ත", fontWeight = FontWeight.SemiBold)
-                                Text("මූලාශ්‍රය: Crashon public live endpoint • current round එකේ recent අවසන් rounds 25", style = MaterialTheme.typography.bodySmall)
+                                Text("මූලාශ්‍රය: Crashon public live endpoint • අවසන් rounds 25 ලබාගෙන දුරකථනයේ දිගුකාලීනව සුරකියි.", style = MaterialTheme.typography.bodySmall)
                                 Text("API key එකක් අවශ්‍ය නැහැ. Auto Sync ක්‍රියාත්මක වන්නේ app එක ඉදිරියේ විවෘතව තිබෙන විට පමණයි.",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -330,7 +331,7 @@ class MainActivity : ComponentActivity() {
                                 }
                                 if (externalRounds.isNotEmpty()) {
                                     val externalAverage = externalRounds.map { it.multiplier }.average()
-                                    Text("Loaded: " + externalRounds.size + " • Average: " + String.format(Locale.US, "%.2fx", externalAverage), style = MaterialTheme.typography.bodySmall)
+                                    Text("දුරකථනයේ සුරැකි rounds: " + externalRounds.size + " • Average: " + String.format(Locale.US, "%.2fx", externalAverage), style = MaterialTheme.typography.bodySmall)
                                     externalRounds.take(10).forEachIndexed { index, round ->
                                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                             Text("#" + (index + 1) + " • " + formatSriLankaTime(round.timeUtc) + " SLT", style = MaterialTheme.typography.bodySmall)
@@ -371,7 +372,7 @@ class MainActivity : ComponentActivity() {
 
                                     Divider()
                                     Text("ඊළඟ Round Multiplier අනුමානය", fontWeight = FontWeight.SemiBold)
-                                    Text("අවසන් rounds 25 හෝ තිබෙන සියලු rounds වල median අගය මත පදනම් වූ baseline estimate එකක්. මෙය ජයග්‍රහණ සංඥාවක් නොවේ.",
+                                    Text("අවම rounds 100ක් සුරැකි පසු, walk-forward පරීක්ෂණයෙන් තෝරාගත් ක්‍රමය භාවිත කරන පර්යේෂණාත්මක අනුමානයක් පමණයි. මෙය ජයග්‍රහණ සංඥාවක් හෝ සහතිකයක් නොවේ.",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     val pendingForecast = forecastHistory.firstOrNull { it.actual == null && it.sourceRoundId != null }
@@ -395,7 +396,7 @@ class MainActivity : ComponentActivity() {
                                         Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                                             Text("Adaptive Learning • ක්‍රමය වැඩිදියුණු කිරීම", fontWeight = FontWeight.SemiBold)
                                             if (learningReport == null) {
-                                                Text("ඉගෙනීමේ backtest එකට අවම rounds 18ක් අවශ්‍යයි.", style = MaterialTheme.typography.bodySmall)
+                                                Text("Backtest පරීක්ෂණයට අවම rounds 18ක් අවශ්‍යයි. නමුත් අලුත් අනුමානයක් සෑදීමට සුරැකි rounds 100ක් අවශ්‍යයි.", style = MaterialTheme.typography.bodySmall)
                                             } else {
                                                 Text("තෝරාගත් ක්‍රමය: " + learningReport.selectedMethod, fontWeight = FontWeight.Medium)
                                                 Text("පරීක්ෂා කළ rounds: " + learningReport.observations +
@@ -416,6 +417,29 @@ class MainActivity : ComponentActivity() {
                                             Text("අලුත් ක්‍රමයක් baseline එකට වඩා අවම 3%කින් හොඳ බව rounds 8කට වැඩි පරීක්ෂණයකින් නොපෙන්වුවහොත් baseline එකම භාවිත කරයි.",
                                                 style = MaterialTheme.typography.bodySmall,
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        }
+                                    }
+                                    val calibration = AccuracyAnalytics.analyze(externalRounds.map { it.multiplier })
+                                    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
+                                        Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            Text("Historical Probability Calibration", fontWeight = FontWeight.SemiBold)
+                                            if (calibration == null) {
+                                                Text("සංඛ්‍යාන විශ්ලේෂණයට දත්ත නැහැ.", style = MaterialTheme.typography.bodySmall)
+                                            } else {
+                                                Text("සුරැකි වලංගු rounds: ${calibration.sampleCount}", style = MaterialTheme.typography.bodySmall)
+                                                calibration.bands.forEach { band ->
+                                                    Text(
+                                                        "${band.label}: ${percentText(band.probability)} observed • 95% interval ${percentText(band.lower95)}–${percentText(band.upper95)} (${band.count})",
+                                                        style = MaterialTheme.typography.bodySmall
+                                                    )
+                                                }
+                                                Text(
+                                                    if (calibration.sufficientlySampled) "Historical frequency only; not a next-round probability."
+                                                    else "දත්ත තවම ප්‍රමාණවත් නැහැ (අවම 100). මේවා පසුගිය දත්තවල ප්‍රතිශත පමණයි.",
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            }
                                         }
                                     }
                                     forecastMessage?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
@@ -488,6 +512,37 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    private fun mergeRoundArchive(incoming: List<ExternalRound>): List<ExternalRound> {
+        val prefs = getPreferences(MODE_PRIVATE)
+        val existingRaw = prefs.getString("round_archive", "[]") ?: "[]"
+        val merged = linkedMapOf<String, ExternalRound>()
+        runCatching {
+            val array = JSONArray(existingRaw)
+            for (index in 0 until array.length()) {
+                val item = array.optJSONObject(index) ?: continue
+                val id = item.optString("roundId")
+                val multiplier = item.optDouble("multiplier", Double.NaN)
+                if (id.isNotBlank() && multiplier.isFinite() && multiplier >= 1.0) {
+                    merged[id] = ExternalRound(id, multiplier, item.optString("timeUtc"))
+                }
+            }
+        }
+        incoming.forEach { round -> merged[round.roundId] = round }
+        val archive = merged.values
+            .sortedWith(compareByDescending<ExternalRound> { parseUtcMillis(it.timeUtc) }.thenByDescending { it.roundId })
+            .take(5000)
+        val array = JSONArray()
+        archive.forEach { round ->
+            array.put(JSONObject().apply {
+                put("roundId", round.roundId)
+                put("multiplier", round.multiplier)
+                put("timeUtc", round.timeUtc)
+            })
+        }
+        prefs.edit().putString("round_archive", array.toString()).apply()
+        return archive
     }
 
     private fun loadForecasts(): List<ForecastRecord> {
