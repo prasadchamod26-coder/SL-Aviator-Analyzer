@@ -372,7 +372,7 @@ class MainActivity : ComponentActivity() {
 
                                     Divider()
                                     Text("ඊළඟ Round Multiplier අනුමානය", fontWeight = FontWeight.SemiBold)
-                                    Text("අවසන් rounds 25 හෝ තිබෙන සියලු rounds වල median අගය මත පදනම් වූ baseline estimate එකක්. මෙය ජයග්‍රහණ සංඥාවක් නොවේ.",
+                                    Text("අවම rounds 100ක් සුරැකි පසු, walk-forward පරීක්ෂණයෙන් තෝරාගත් ක්‍රමය භාවිත කරන පර්යේෂණාත්මක අනුමානයක් පමණයි. මෙය ජයග්‍රහණ සංඥාවක් හෝ සහතිකයක් නොවේ.",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     val pendingForecast = forecastHistory.firstOrNull { it.actual == null && it.sourceRoundId != null }
@@ -396,7 +396,7 @@ class MainActivity : ComponentActivity() {
                                         Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                                             Text("Adaptive Learning • ක්‍රමය වැඩිදියුණු කිරීම", fontWeight = FontWeight.SemiBold)
                                             if (learningReport == null) {
-                                                Text("ඉගෙනීමේ backtest එකට අවම rounds 18ක් අවශ්‍යයි.", style = MaterialTheme.typography.bodySmall)
+                                                Text("Backtest පරීක්ෂණයට අවම rounds 18ක් අවශ්‍යයි. නමුත් අලුත් අනුමානයක් සෑදීමට සුරැකි rounds 100ක් අවශ්‍යයි.", style = MaterialTheme.typography.bodySmall)
                                             } else {
                                                 Text("තෝරාගත් ක්‍රමය: " + learningReport.selectedMethod, fontWeight = FontWeight.Medium)
                                                 Text("පරීක්ෂා කළ rounds: " + learningReport.observations +
