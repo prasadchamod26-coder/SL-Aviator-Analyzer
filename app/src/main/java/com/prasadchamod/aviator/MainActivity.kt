@@ -236,7 +236,9 @@ class MainActivity : ComponentActivity() {
                         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
                             while (isActive) {
                                 refreshExternalHistory()
-                                delay(10_000L)
+                                // Poll once per second while the app is in the foreground.
+                                // The next poll starts after the previous request completes.
+                                delay(1_000L)
                             }
                         }
                     }
