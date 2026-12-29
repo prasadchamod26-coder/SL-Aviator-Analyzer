@@ -39,7 +39,7 @@ object ColoronResearch {
         val parsedNumber = number.trim().toIntOrNull()
         if (cleanPeriod.isEmpty() || cleanPeriod.length !in 6..32) return null
         if (parsedPrice == null || parsedPrice <= 0L) return null
-        if (parsedNumber !in 0..9) return null
+        if (parsedNumber == null || parsedNumber !in 0..9) return null
         val color = colorFor(parsedNumber!!) ?: return null
         return ColoronRound(cleanPeriod, parsedPrice, parsedNumber, color, System.currentTimeMillis())
     }
