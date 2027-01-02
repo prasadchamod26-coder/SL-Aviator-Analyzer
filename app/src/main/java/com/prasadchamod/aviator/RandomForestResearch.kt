@@ -19,9 +19,9 @@ data class RandomForestResearchReport(
 object RandomForestResearch {
     private const val MIN_ROUNDS = 120
     private const val WINDOW = 10
-    private const val TREE_COUNT = 16
+    private const val TREE_COUNT = 8
     private const val MAX_DEPTH = 3
-    private const val BOOTSTRAP_SIZE = 96
+    private const val BOOTSTRAP_SIZE = 64
     private const val MAX_TRAINING_ROWS = 240
     private const val MIN_STAGE_TESTS = 20
     private const val MIN_GAIN = 0.03
