@@ -20,3 +20,8 @@ This is a completed-round verifier, not a future-round predictor. The current Ga
 The Apache-2.0 project `TA-wiah/aviator_predictor` contains a TensorFlow/Keras LSTM implementation, but it fetches 1Win endpoints and its dependencies include TensorFlow, pandas, NumPy and requests. Its fetch endpoints are not the app's GameOnWorld Crashon API. TensorFlow/Keras is not available as a normal Chaquopy Android Python wheel, so copying this script into the Android app would not create a runnable predictor. It is therefore not presented as an integrated working tool. Source reviewed: https://github.com/TA-wiah/aviator_predictor/blob/main/aviator_predictor.py
 
 No third-party prediction output is described as a guaranteed result or betting signal.
+
+
+## Build validation
+
+The pull request runs the Android debug build and unit tests through `.github/workflows/android-ci.yml` before merge.
