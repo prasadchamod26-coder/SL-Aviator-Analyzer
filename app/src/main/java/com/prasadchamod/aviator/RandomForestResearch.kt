@@ -65,13 +65,13 @@ object RandomForestResearch {
         val baselinePrediction = median(values.takeLast(30))
         return RandomForestResearchReport(
             sampleCount = values.size, treeCount = TREE_COUNT,
-            prediction = if (accepted) modelPrediction else baselinePrediction,
+            prediction = modelPrediction,
             baselinePrediction = baselinePrediction,
             calibrationLogMae = calibrationMae, baselineCalibrationLogMae = calibrationBaseline,
             holdoutLogMae = holdoutMae, baselineHoldoutLogMae = holdoutBaseline,
             holdoutCount = holdout.first.size, accepted = accepted,
             message = if (accepted) "Random forest beat the trailing-median baseline by at least 3% on calibration and untouched holdout."
-            else "Random forest did not beat the baseline on both chronological stages; baseline retained."
+            else "Random forest did not beat the baseline on both chronological stages; forest prediction shown without baseline fallback."
         )
     }
 

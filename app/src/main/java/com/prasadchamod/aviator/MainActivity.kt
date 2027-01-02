@@ -78,6 +78,8 @@ class MainActivity : ComponentActivity() {
                 var autoSyncEnabled by remember { mutableStateOf(getPreferences(MODE_PRIVATE).getBoolean("crashon_auto_sync", true)) }
                 val forecastHistory = remember { mutableStateListOf<ForecastRecord>().apply { addAll(loadForecasts()) } }
                 var forecastMessage by remember { mutableStateOf<String?>(null) }
+                var researchSnapshot by remember { mutableStateOf<FiveToolForecastResult?>(null) }
+                var researchCalculating by remember { mutableStateOf(false) }
 
                 suspend fun refreshExternalHistory() {
                     if (externalLoading) return
@@ -148,28 +150,25 @@ class MainActivity : ComponentActivity() {
                         val latestRound = fetched.first()
                         val alreadyForecastForLatest = forecastHistory.any { it.sourceRoundId == latestRound.roundId }
                         if (!hasPendingForecast && !alreadyForecastForLatest) {
-                            val unified = UnifiedForecastEngine.analyze(archive.map { it.multiplier })
-                            if (unified != null && !unified.shouldAbstain) {
+                            val unified = withContext(Dispatchers.Default) { FiveToolForecastEngine.analyze(archive.map { it.multiplier }) }
+                            if (unified?.prediction != null) {
                                 forecastHistory.add(0, ForecastRecord(
                                     createdAt = System.currentTimeMillis(),
                                     predicted = unified.prediction,
                                     sampleCount = archive.size,
                                     sourceRoundId = latestRound.roundId,
-                                    method = "Unified: ${unified.selectedModule} / ${unified.selectedMethod}",
-                                    baselinePredicted = unified.baselinePrediction,
-                                    confidenceScore = unified.confidenceScore,
-                                    confidenceLabel = unified.confidenceLabel
+                                    method = "Five-tool ensemble: ${unified.modelNames.joinToString(", ")}",
+                                    baselinePredicted = null,
+                                    confidenceScore = null,
+                                    confidenceLabel = "${unified.modelCount} model outputs combined"
                                 ))
                                 while (forecastHistory.size > 200) forecastHistory.removeAt(forecastHistory.lastIndex)
                                 saveForecasts(forecastHistory.toList())
-                                forecastMessage = "Unified Forecast: " + unified.selectedModule +
-                                    " • " + (if (unified.accepted) "validated candidate" else "baseline fallback") +
-                                    " • " + unified.confidenceLabel + " diagnostics" +
+                                forecastMessage = "Five-tool ensemble (" + unified.modelCount + " models): " +
+                                    String.format(Locale.US, "%.2fx", unified.prediction) +
                                     " • Round " + latestRound.roundId + " ට පසු ඊළඟ round එක සඳහා."
                             } else {
-                                forecastMessage = if (unified?.shouldAbstain == true)
-                                    "අඩු diagnostics confidence නිසා Unified Engine අනුමානය නිකුත් කළේ නැහැ (abstain)."
-                                else "විශ්ලේෂණයට අවම rounds 100ක් සහ ප්‍රමාණවත් holdout දත්ත අවශ්‍යයි. දත්ත එකතු වෙමින් පවතී."
+                                forecastMessage = "නව මෙවලම්වලට අවශ්‍ය පුහුණු දත්ත තවම ප්‍රමාණවත් නැහැ. අවම rounds 120–140ක් අවශ්‍යයි."
                             }
                         } else if (hasPendingForecast && pendingIndex >= 0 &&
                             forecastHistory[pendingIndex].actual == null) {
@@ -236,11 +235,21 @@ class MainActivity : ComponentActivity() {
                         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
                             while (isActive) {
                                 refreshExternalHistory()
-                                // Poll once per second while the app is in the foreground.
-                                // The next poll starts after the previous request completes.
-                                delay(1_000L)
+                                // Avoid hammering the live API; model work is cached by archive content.
+                                delay(5_000L)
                             }
                         }
+                    }
+                }
+
+                LaunchedEffect(externalRounds) {
+                    if (externalRounds.isNotEmpty()) {
+                        researchCalculating = true
+                        val snapshot = withContext(Dispatchers.Default) {
+                            FiveToolForecastEngine.analyze(externalRounds.map { it.multiplier })
+                        }
+                        researchSnapshot = snapshot
+                        researchCalculating = false
                     }
                 }
 
@@ -353,27 +362,22 @@ class MainActivity : ComponentActivity() {
                                     }
                                 }
                                 if (externalRounds.isNotEmpty()) {
-                                    val researchSuite = CrashonResearchSuite.analyze(externalRounds.map { it.multiplier })
+                                    val researchSuite = researchSnapshot?.researchSuite
                                     Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
                                         Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                                             Text("Five-tool Crashon Research Suite", fontWeight = FontWeight.SemiBold)
                                             if (researchSuite == null) {
-                                                Text("සම්පූර්ණ පර්යේෂණ වාර්තාවට අවම unique rounds 100ක් අවශ්‍යයි.", style = MaterialTheme.typography.bodySmall)
+                                                Text("සංඛ්‍යාන පර්යේෂණයට unique rounds 100ක් අවශ්‍යයි. " + if (researchCalculating) "විශ්ලේෂණය කරමින්…" else "", style = MaterialTheme.typography.bodySmall)
                                             } else {
-                                                Text("දත්ත: ${researchSuite.sampleCount} rounds • Outlier observations: ${researchSuite.outlierCount}", style = MaterialTheme.typography.bodySmall)
+                                                Text("දත්ත: ${researchSuite.sampleCount} rounds • Outliers: ${researchSuite.outlierCount}", style = MaterialTheme.typography.bodySmall)
                                                 researchSuite.bands.forEach { band ->
                                                     Text("${band.label}: ${band.count} • ${String.format(Locale.US, "%.1f%%", band.share * 100)}", style = MaterialTheme.typography.bodySmall)
                                                 }
-                                                Text("Lag-1 autocorrelation: " + (researchSuite.lagOneAutocorrelation?.let { String.format(Locale.US, "%.4f", it) } ?: "ගණනය කළ නොහැක"), style = MaterialTheme.typography.bodySmall)
-                                                Text("අලුත්ම band එක: ${researchSuite.currentBand} • ඓතිහාසිකව වැඩිම transition: " +
-                                                    (researchSuite.mostCommonNextBand ?: "ප්‍රමාණවත් transition දත්ත නැහැ") +
-                                                    (researchSuite.mostCommonNextBandShare?.let { " (${String.format(Locale.US, "%.1f%%", it * 100)})" } ?: ""),
-                                                    style = MaterialTheme.typography.bodySmall)
-                                                Text("Provably-fair verification: දැනට ලබාගත නොහැක", fontWeight = FontWeight.Medium, style = MaterialTheme.typography.bodySmall)
+                                                Text("Lag-1 correlation: " + (researchSuite.lagOneAutocorrelation?.let { String.format(Locale.US, "%.4f", it) } ?: "N/A"), style = MaterialTheme.typography.bodySmall)
+                                                Text("Current band: ${researchSuite.currentBand} • Most common historical transition: ${researchSuite.mostCommonNextBand ?: "N/A"}", style = MaterialTheme.typography.bodySmall)
                                                 Text(researchSuite.verifierNote, style = MaterialTheme.typography.bodySmall)
-                                                Text(researchSuite.interpretation, style = MaterialTheme.typography.bodySmall,
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
                                             }
+                                            Text("මෙම සංඛ්‍යාන මෙවලම දත්ත රටා පෙන්වයි; තනිවම ඊළඟ multiplier එකක් නිපදවන්නේ නැහැ.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                         }
                                     }
                                     val patterns = analyzeExternalPatterns(externalRounds)
@@ -414,7 +418,7 @@ class MainActivity : ComponentActivity() {
                                     val pendingForecast = forecastHistory.firstOrNull { it.actual == null && it.sourceRoundId != null }
                                     if (pendingForecast == null) {
                                         Text(
-                                            if (externalRounds.isEmpty()) "Crashon දත්ත ලැබුණු පසු baseline අනුමානය සකස් වේ."
+                                            if (externalRounds.isEmpty()) "Crashon දත්ත ලැබුණු පසු නව මෙවලම් අනුමානය සකස් කරයි."
                                             else "ඊළඟ අනුමානය සකස් කිරීමට අලුත් Crashon round එකක් බලාපොරොත්තුවෙන්.",
                                             style = MaterialTheme.typography.bodySmall
                                         )
@@ -430,99 +434,26 @@ class MainActivity : ComponentActivity() {
                                             Text("Diagnostic confidence: $label (" + (pendingForecast.confidenceScore ?: 0) + "/100) • මෙය ජයග්‍රහණ සම්භාවිතාවක් නොවේ.", style = MaterialTheme.typography.bodySmall)
                                         }
                                     }
-                                    val onDeviceMlReport = OnDeviceMlResearch.analyze(externalRounds.map { it.multiplier })
                                     Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
-                                        Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                                            Text("On-device ML Research • ස්වයංක්‍රීය පුහුණුව", fontWeight = FontWeight.SemiBold)
-                                            if (onDeviceMlReport == null) {
-                                                Text("ML පරීක්ෂණයට rounds 100ක් සහ ප්‍රමාණවත් chronological holdout දත්ත අවශ්‍යයි. Auto Sync දත්ත ලැබෙන විට app එකම නැවත පුහුණු/පරීක්ෂා කරයි.", style = MaterialTheme.typography.bodySmall)
+                                        Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            Text("Five-tool Prediction Engine • නව මෙවලම් පමණයි", fontWeight = FontWeight.SemiBold)
+                                            if (researchCalculating) {
+                                                Text("පසුබිමේ දත්ත විශ්ලේෂණය කරමින්…", style = MaterialTheme.typography.bodySmall)
+                                            }
+                                            val result = researchSnapshot
+                                            if (result?.prediction == null) {
+                                                Text("අනුමානයක් සකස් කිරීමට අවම rounds 120–140ක් සහ ප්‍රමාණවත් holdout දත්ත අවශ්‍යයි. පරණ baseline එකෙන් අනුමානයක් ලබා නොදේ.", style = MaterialTheme.typography.bodySmall)
                                             } else {
-                                                Text("දත්ත: " + onDeviceMlReport.sampleCount + " rounds • Holdout: " + onDeviceMlReport.holdoutCount + " tests", style = MaterialTheme.typography.bodySmall)
-                                                Text("තෝරාගත් ක්‍රමය: " + if (onDeviceMlReport.accepted) "Ridge ML model" else "Baseline (ML සමත් නැහැ)")
-                                                Text("ML log-MAE: " + String.format(Locale.US, "%.4f", onDeviceMlReport.modelLogMae) +
-                                                    " • Baseline log-MAE: " + String.format(Locale.US, "%.4f", onDeviceMlReport.baselineLogMae), style = MaterialTheme.typography.bodySmall)
-                                                Text(onDeviceMlReport.message, style = MaterialTheme.typography.bodySmall)
-                                            }
-                                            Text("මෙය app එකේම සුරැකි Auto Sync rounds භාවිත කරයි. CSV හෝ upload අවශ්‍ය නැහැ. ප්‍රතිඵලය ඓතිහාසික පරීක්ෂණයක් පමණයි; ඊළඟ multiplier එක සහතික නොකරයි.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                        }
-                                    }
-                                    val learningReport = AdaptiveForecasting.analyze(externalRounds.map { it.multiplier })
-                                    val intelligenceReport = ForecastIntelligence.analyze(externalRounds.map { it.multiplier })
-                                    val unifiedReport = UnifiedForecastEngine.analyze(externalRounds.map { it.multiplier })
-                                    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
-                                        Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                                            Text("Unified Forecast Engine • ඒකාබද්ධ විශ්ලේෂණය", fontWeight = FontWeight.SemiBold)
-                                            if (unifiedReport == null) {
-                                                Text("අවම rounds 100ක් සහ ප්‍රමාණවත් chronological holdout දත්ත අවශ්‍යයි.", style = MaterialTheme.typography.bodySmall)
-                                            } else {
-                                                Text("තෝරාගත් මොඩියුලය: ${unifiedReport.selectedModule} • ${unifiedReport.selectedMethod}", fontWeight = FontWeight.Medium)
-                                                Text("තත්ත්වය: " + if (unifiedReport.accepted) "Holdout gate සමත්" else "Baseline fallback", style = MaterialTheme.typography.bodySmall)
-                                                Text("Diagnostic confidence: ${unifiedReport.confidenceLabel} (${unifiedReport.confidenceScore}/100) • ${unifiedReport.sampleCount} rounds", style = MaterialTheme.typography.bodySmall)
-                                                unifiedReport.candidates.forEach { candidate ->
-                                                    Text(candidate.module + ": " +
-                                                        String.format(Locale.US, "%.2f%%", candidate.improvementPercent) +
-                                                        " holdout improvement • " + if (candidate.passed) "සමත්" else "තෝරා නොගත්තා",
-                                                        style = MaterialTheme.typography.bodySmall)
+                                                Text("නව මෙවලම්වල ඒකාබද්ධ අනුමානය: " + String.format(Locale.US, "%.2fx", result.prediction), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                                Text("භාවිත කළ predictive models: ${result.modelNames.joinToString(", ")}", style = MaterialTheme.typography.bodySmall)
+                                                result.randomForest?.let { Text("Random Forest • ${it.holdoutCount} holdout • log-MAE ${String.format(Locale.US, "%.4f", it.holdoutLogMae)}", style = MaterialTheme.typography.bodySmall) }
+                                                result.recurrentModels.forEach { model ->
+                                                    Text("${model.model} • ${model.holdoutCount} holdout • log-MAE ${String.format(Locale.US, "%.4f", model.holdoutLogMae)}", style = MaterialTheme.typography.bodySmall)
                                                 }
-                                                Text(unifiedReport.message, style = MaterialTheme.typography.bodySmall)
+                                                result.boostedTrees?.let { Text("Gradient Boosted Trees • ${it.holdoutCount} holdout • log-MAE ${String.format(Locale.US, "%.4f", it.holdoutLogMae)}", style = MaterialTheme.typography.bodySmall) }
+                                                Text(result.message, style = MaterialTheme.typography.bodySmall)
                                             }
-                                            Text("එක් එක් මොඩියුලය තමන්ගේ chronological holdout පරීක්ෂණයෙන් අවම 3%ක් හොඳ විය යුතුයි. Holdout කාල පරාස වෙනස් විය හැක; මෙය ජයග්‍රහණ සම්භාවිතාවක් නොවේ.",
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                        }
-                                    }
-                                    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
-                                        Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                                            Text("Adaptive Learning • ක්‍රමය වැඩිදියුණු කිරීම", fontWeight = FontWeight.SemiBold)
-                                            if (learningReport == null) {
-                                                Text("Walk-forward calibration සහ ස්වාධීන holdout validation සඳහා ප්‍රමාණවත් rounds තවම නැහැ. අලුත් අනුමානයක් සෑදීමට සුරැකි rounds 100ක් අවශ්‍යයි.", style = MaterialTheme.typography.bodySmall)
-                                            } else {
-                                                Text("තෝරාගත් ක්‍රමය: " + learningReport.selectedMethod, fontWeight = FontWeight.Medium)
-                                                Text("Calibration tests: " + learningReport.observations +
-                                                    " • Baseline log-error: " + String.format(Locale.US, "%.3f", learningReport.baselineRelativeError) +
-                                                    " • Selected log-error: " + String.format(Locale.US, "%.3f", learningReport.selectedRelativeError),
-                                                    style = MaterialTheme.typography.bodySmall)
-                                                Text("ස්වාධීන Holdout: " + learningReport.validationObservations + " tests • Baseline " +
-                                                    String.format(Locale.US, "%.3f", learningReport.validationBaselineError) +
-                                                    " • Selected " + String.format(Locale.US, "%.3f", learningReport.validationSelectedError) +
-                                                    " • " + if (learningReport.validationPassed) "පරීක්ෂණය සමත්" else "baseline තෝරාගත්තා",
-                                                    style = MaterialTheme.typography.bodySmall)
-                                                Text("Calibration වෙනස: " + String.format(Locale.US, "%.1f%%", learningReport.improvementPercent) +
-                                                    " • දෝෂය = mean absolute log-ratio; අඩු අගය වඩා හොඳයි.",
-                                                    style = MaterialTheme.typography.bodySmall)
-                                                learningReport.candidateResults.forEach { candidate ->
-                                                    Text(candidate.method + ": " +
-                                                        String.format(Locale.US, "%.1f%%", candidate.relativeError * 100.0) +
-                                                        " error / " + candidate.observations + " tests",
-                                                        style = MaterialTheme.typography.bodySmall)
-                                                }
-                                            }
-                                            Text("අලුත් ක්‍රමයක් calibration කොටසෙත්, වෙනම නොදුටු holdout කොටසෙත් baseline එකට වඩා අවම 3%කින් හොඳ නොවුණොත් baseline එකම භාවිත කරයි.",
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                        }
-                                    }
-                                    if (intelligenceReport != null) {
-                                        Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
-                                            Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                                                Text("Forecast Intelligence v0.4 • Smart Ensemble", fontWeight = FontWeight.SemiBold)
-                                                Text("තෝරාගත් ක්‍රමය: " + intelligenceReport.selectedMethod + " • " + if (intelligenceReport.ensembleAccepted) "Ensemble holdout සමත්" else "Baseline fallback", style = MaterialTheme.typography.bodySmall)
-                                                Text("Calibration log-error: " + String.format(Locale.US, "%.3f", intelligenceReport.calibrationLogError) +
-                                                    " • Holdout log-error: " + String.format(Locale.US, "%.3f", intelligenceReport.holdoutLogError) +
-                                                    " • Baseline holdout: " + String.format(Locale.US, "%.3f", intelligenceReport.baselineHoldoutLogError), style = MaterialTheme.typography.bodySmall)
-                                                Text("Diagnostic confidence: " + intelligenceReport.confidenceLabel + " (" + intelligenceReport.confidenceScore + "/100)" +
-                                                    " • " + (if (intelligenceReport.shouldAbstain) "අනුමානය නිකුත් නොකරයි" else "අනුමානය සකස් කළ හැක") +
-                                                    " • Model disagreement: " + String.format(Locale.US, "%.3f", intelligenceReport.ensembleDispersion), style = MaterialTheme.typography.bodySmall)
-                                                Text("Trend / drift: " + intelligenceReport.drift.message +
-                                                    " • පෙර <2x: " + percentText(intelligenceReport.drift.priorBelow2Rate) +
-                                                    " • අලුත් <2x: " + percentText(intelligenceReport.drift.recentBelow2Rate), style = MaterialTheme.typography.bodySmall)
-                                                Text("Ensemble weights (calibration errors අනුව):", fontWeight = FontWeight.Medium, style = MaterialTheme.typography.bodySmall)
-                                                intelligenceReport.weights.forEach { weight ->
-                                                    Text(weight.method + ": " + String.format(Locale.US, "%.1f%%", weight.weight * 100.0) +
-                                                        " • log-error " + String.format(Locale.US, "%.3f", weight.calibrationLogError), style = MaterialTheme.typography.bodySmall)
-                                                }
-                                                Text("මෙම confidence ලකුණ sample ප්‍රමාණය, holdout, model එකඟතාව සහ drift මත පදනම් වූ diagnostics පමණයි; ඊළඟ round එකේ ජයග්‍රහණ සම්භාවිතාවක් නොවේ.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                            }
+                                            Text("පරණ Adaptive / Ridge / Forecast Intelligence / baseline fallback ඉවත් කර ඇත. Crash games අහඹු බැවින් මෙම පර්යේෂණාත්මක අනුමානය සහතිකයක් හෝ betting signal එකක් නොවේ.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                         }
                                     }
                                     val calibration = AccuracyAnalytics.analyze(externalRounds.map { it.multiplier })

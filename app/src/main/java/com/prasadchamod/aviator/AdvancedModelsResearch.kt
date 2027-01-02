@@ -63,7 +63,7 @@ object GatedRecurrentResearch {
         val baseline = median(values.takeLast(30))
         return AdvancedModelReport(
             model = kind, sampleCount = values.size,
-            prediction = if (accepted) latest else baseline,
+            prediction = latest,
             baselinePrediction = baseline,
             holdoutLogMae = modelMae, baselineHoldoutLogMae = baselineMae,
             holdoutCount = errors.size, accepted = accepted,
@@ -175,7 +175,7 @@ object GradientBoostedTreeResearch {
         val prediction = exp(predict(model, features(values.takeLast(WINDOW)))).coerceAtLeast(1.0)
         return AdvancedModelReport(
             model = "Gradient Boosted Trees", sampleCount = values.size,
-            prediction = if (accepted) prediction else baseline,
+            prediction = prediction,
             baselinePrediction = baseline, holdoutLogMae = mae,
             baselineHoldoutLogMae = baselineMae, holdoutCount = errors.size,
             accepted = accepted,
