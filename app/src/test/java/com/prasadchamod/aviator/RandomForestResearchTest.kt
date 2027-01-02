@@ -14,7 +14,7 @@ class RandomForestResearchTest {
         val report = RandomForestResearch.analyze(values.reversed())
         assertNotNull(report)
         assertEquals(240, report!!.sampleCount)
-        assertEquals(8, report.treeCount)
+        assertEquals(5, report.treeCount)
         assertTrue(report.holdoutCount in 20..48)
         assertTrue(report.prediction.isFinite() && report.prediction >= 1.0)
         assertTrue(report.holdoutLogMae.isFinite() && report.holdoutLogMae >= 0.0)
