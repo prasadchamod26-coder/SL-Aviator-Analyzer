@@ -147,9 +147,9 @@ object GatedRecurrentResearch {
 object GradientBoostedTreeResearch {
     private const val WINDOW = 10
     private const val MIN_ROUNDS = 120
-    private const val TREES = 8
-    private const val MAX_HOLDOUT_EVALUATIONS = 48
-    private const val MAX_TRAINING_ROWS = 240
+    private const val TREES = 18
+    private const val MAX_HOLDOUT_EVALUATIONS = 24
+    private const val MAX_TRAINING_ROWS = 120
     private const val LEARNING_RATE = 0.06
     private data class Row(val x: DoubleArray, val y: Double)
     private data class Stump(val feature: Int, val threshold: Double, val left: Double, val right: Double) {
