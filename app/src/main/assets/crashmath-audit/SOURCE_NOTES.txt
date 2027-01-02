@@ -1,0 +1,21 @@
+Third-party source attribution
+===============================
+
+Project: crash-predictor-benchmark
+Author: CrashMath Labs / CrashMath Quant Research Group
+Upstream: https://github.com/crashmath-labs/crash-predictor-benchmark
+Upstream revision: b643f7f35381b9a9aacd5fea996b6c62a95230eb
+License: MIT (see LICENSE.txt)
+
+The Android feature adapts the upstream Python function
+run_statistical_autocorrelation_audit() from benchmark.py. It preserves the
+lagged Pearson-correlation approach (lags 1, 2, 5, and 10) and the
+1.96 / sqrt(N) 95% noise-envelope calculation. The implementation is ported
+to Kotlin for on-device use; it is not a verbatim copy of the Python file.
+
+The upstream benchmark evaluates generated Provably Fair sequences. The
+Android feature instead examines the historical multipliers returned by the
+GameOnWorld Crashon API. These are different datasets and this audit cannot
+verify the operator's seed/hash implementation, establish fairness, or predict
+future rounds. Correlation outside the heuristic envelope is a diagnostic
+finding, not proof of exploitable predictability.

@@ -461,6 +461,28 @@ class MainActivity : ComponentActivity() {
                                             Text("පරණ Adaptive / Ridge / Forecast Intelligence / baseline fallback ඉවත් කර ඇත. Crash games අහඹු බැවින් මෙම පර්යේෂණාත්මක අනුමානය සහතිකයක් හෝ betting signal එකක් නොවේ.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                         }
                                     }
+                                    val randomnessAudit = remember(externalRounds) {
+                                        CrashonRandomnessAudit.analyze(externalRounds.map { it.multiplier })
+                                    }
+                                    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
+                                        Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            Text("Third-party Statistical Randomness Audit", fontWeight = FontWeight.SemiBold)
+                                            val audit = randomnessAudit
+                                            if (audit == null) {
+                                                Text("මෙම audit එකට අවම වලංගු historical rounds 30ක් අවශ්‍යයි.", style = MaterialTheme.typography.bodySmall)
+                                            } else {
+                                                Text("පරීක්ෂා කළ rounds: ${audit.sampleCount} • 95% heuristic noise band: ±" +
+                                                    String.format(Locale.US, "%.4f", audit.confidenceBound), style = MaterialTheme.typography.bodySmall)
+                                                audit.correlations.forEach { item ->
+                                                    Text("Lag ${item.lag}: r = " + String.format(Locale.US, "%+.4f", item.correlation) +
+                                                        if (item.insideNoiseBand) " • noise band ඇතුළත" else " • noise band පිටත",
+                                                        style = MaterialTheme.typography.bodySmall)
+                                                }
+                                            }
+                                            Text("MIT source: CrashMath Labs • Pearson autocorrelation audit. මෙය අනාගත round එකක් predict කරන්නේ නැහැ; noise band එක heuristic පරීක්ෂාවක් පමණයි, fairness හෝ exploitability පිළිබඳ සාක්ෂියක් නොවේ.",
+                                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        }
+                                    }
                                     val calibration = AccuracyAnalytics.analyze(externalRounds.map { it.multiplier })
                                     Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
                                         Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
