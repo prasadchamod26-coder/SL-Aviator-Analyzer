@@ -30,8 +30,8 @@ object GatedRecurrentResearch {
     private const val HIDDEN = 6
     private const val MIN_ROUNDS = 140
     private const val MIN_HOLDOUT = 24
-    private const val MAX_HOLDOUT_EVALUATIONS = 48
-    private const val MAX_TRAINING_ROWS = 240
+    private const val MAX_HOLDOUT_EVALUATIONS = 24
+    private const val MAX_TRAINING_ROWS = 120
 
     private data class Example(val state: DoubleArray, val target: Double)
 
@@ -147,7 +147,7 @@ object GatedRecurrentResearch {
 object GradientBoostedTreeResearch {
     private const val WINDOW = 10
     private const val MIN_ROUNDS = 120
-    private const val TREES = 18
+    private const val TREES = 8
     private const val MAX_HOLDOUT_EVALUATIONS = 48
     private const val MAX_TRAINING_ROWS = 240
     private const val LEARNING_RATE = 0.06
