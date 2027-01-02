@@ -15,7 +15,7 @@ class RandomForestResearchTest {
         assertNotNull(report)
         assertEquals(240, report!!.sampleCount)
         assertEquals(8, report.treeCount)
-        assertTrue(report.holdoutCount >= 20)
+        assertTrue(report.holdoutCount in 20..48)
         assertTrue(report.prediction.isFinite() && report.prediction >= 1.0)
         assertTrue(report.holdoutLogMae.isFinite() && report.holdoutLogMae >= 0.0)
         assertTrue(report.baselineHoldoutLogMae.isFinite() && report.baselineHoldoutLogMae >= 0.0)
