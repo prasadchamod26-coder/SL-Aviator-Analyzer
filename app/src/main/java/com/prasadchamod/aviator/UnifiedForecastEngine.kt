@@ -45,9 +45,11 @@ object UnifiedForecastEngine {
         val adaptive = AdaptiveForecasting.analyze(newestFirst)
         val intelligence = ForecastIntelligence.analyze(newestFirst)
         val ml = OnDeviceMlResearch.analyze(newestFirst)
+        val randomForest = RandomForestResearch.analyze(newestFirst)
 
         val baselinePrediction = intelligence?.baselinePrediction
             ?: ml?.baselinePrediction
+            ?: randomForest?.baselinePrediction
             ?: adaptive?.predicted
             ?: return null
 
@@ -95,8 +97,15 @@ object UnifiedForecastEngine {
             },
             ml?.let {
                 candidate(
-                    "On-device ML", "Selected ML candidate", it.prediction,
+                    "On-device ML", "Ridge / EWMA research", it.prediction,
                     it.modelLogMae, it.baselineLogMae,
+                    it.holdoutCount, it.accepted
+                )
+            },
+            randomForest?.let {
+                candidate(
+                    "Random Forest", "Native Kotlin forest (" + it.treeCount + " trees)", it.prediction,
+                    it.holdoutLogMae, it.baselineHoldoutLogMae,
                     it.holdoutCount, it.accepted
                 )
             }
