@@ -71,7 +71,7 @@ object RandomForestResearch {
             holdoutLogMae = holdoutMae, baselineHoldoutLogMae = holdoutBaseline,
             holdoutCount = holdout.first.size, accepted = accepted,
             message = if (accepted) "Random forest beat the trailing-median baseline by at least 3% on calibration and untouched holdout."
-            else "Random forest did not beat the baseline on both chronological stages; baseline retained."
+            else "Random forest did not beat the baseline on both chronological stages; forest prediction shown without baseline fallback."
         )
     }
 
