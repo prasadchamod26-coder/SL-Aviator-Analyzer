@@ -1,5 +1,7 @@
 name: Android PR validation
 on:
+  push:
+    branches: [feature/third-party-aviator-verifier]
   pull_request:
     branches: [main]
   workflow_dispatch:
