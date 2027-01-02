@@ -149,6 +149,7 @@ object GradientBoostedTreeResearch {
     private data class Stump(val feature: Int, val threshold: Double, val left: Double, val right: Double) {
         fun predict(x: DoubleArray) = if (x[feature] <= threshold) left else right
     }
+    private data class BoostedModel(val intercept: Double, val trees: List<Stump>)
 
     fun analyze(newestFirst: List<Double>): AdvancedModelReport? {
         val values = newestFirst.asReversed().filter { it.isFinite() && it >= 1.0 }
@@ -187,7 +188,7 @@ object GradientBoostedTreeResearch {
         Row(features(v.subList(i - WINDOW, i)), ln(v[i]))
     }
 
-    private fun fit(rows: List<Row>): List<Stump>? {
+    private fun fit(rows: List<Row>): BoostedModel? {
         if (rows.size < 30) return null
         var base = rows.map { it.y }.average()
         val residuals = rows.map { it.y - base }.toMutableList()
@@ -215,16 +216,11 @@ object GradientBoostedTreeResearch {
             trees += stump
             for (i in rows.indices) residuals[i] -= LEARNING_RATE * stump.predict(rows[i].x)
         }
-        return if (trees.isEmpty()) null else trees
+        return if (trees.isEmpty()) null else BoostedModel(base, trees)
     }
 
-    private fun predict(trees: List<Stump>, x: DoubleArray): Double {
-        // Reconstruct the training intercept from a neutral residual baseline.
-        // The fitted intercept is carried separately by the first stump's target means.
-        return trees.sumOf { LEARNING_RATE * it.predict(x) } + currentIntercept
-    }
-
-    private var currentIntercept: Double = 0.0
+    private fun predict(model: BoostedModel, x: DoubleArray): Double =
+        model.intercept + model.trees.sumOf { LEARNING_RATE * it.predict(x) }
 
     private fun features(v: List<Double>): DoubleArray {
         val l = v.map { ln(it.coerceAtLeast(1.0)) }
