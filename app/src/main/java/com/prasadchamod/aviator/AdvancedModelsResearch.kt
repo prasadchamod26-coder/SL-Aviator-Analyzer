@@ -30,6 +30,8 @@ object GatedRecurrentResearch {
     private const val HIDDEN = 6
     private const val MIN_ROUNDS = 140
     private const val MIN_HOLDOUT = 24
+    private const val MAX_HOLDOUT_EVALUATIONS = 24
+    private const val MAX_TRAINING_ROWS = 120
 
     private data class Example(val state: DoubleArray, val target: Double)
 
@@ -42,13 +44,13 @@ object GatedRecurrentResearch {
     private fun run(values: List<Double>, kind: String): AdvancedModelReport? {
         val holdoutStart = (values.size * 0.80).toInt()
         if (holdoutStart < WINDOW + 40 || values.size - holdoutStart < MIN_HOLDOUT) return null
-        val train = examples(values, WINDOW, holdoutStart, kind)
-        val weights = fitReadout(train) ?: return null
+        val evaluationStart = max(holdoutStart, values.size - MAX_HOLDOUT_EVALUATIONS)
         val errors = mutableListOf<Double>()
         val baselineErrors = mutableListOf<Double>()
-        for (i in holdoutStart until values.size) {
+        for (i in evaluationStart until values.size) {
             val prior = values.subList(0, i)
-            val prefix = examples(prior, WINDOW, prior.size, kind)
+            val prefixStart = max(WINDOW, prior.size - MAX_TRAINING_ROWS)
+            val prefix = examples(prior, prefixStart, prior.size, kind)
             val fitted = fitReadout(prefix) ?: continue
             val state = encode(prior.takeLast(WINDOW), kind)
             val predicted = dot(fitted, state)
@@ -59,7 +61,9 @@ object GatedRecurrentResearch {
         val modelMae = errors.average()
         val baselineMae = baselineErrors.average()
         val accepted = baselineMae > 1e-12 && modelMae <= baselineMae * 0.97
-        val latest = exp(dot(weights, encode(values.takeLast(WINDOW), kind))).coerceAtLeast(1.0)
+        val latestStart = max(WINDOW, values.size - MAX_TRAINING_ROWS)
+        val latestWeights = fitReadout(examples(values, latestStart, values.size, kind)) ?: return null
+        val latest = exp(dot(latestWeights, encode(values.takeLast(WINDOW), kind))).coerceAtLeast(1.0)
         val baseline = median(values.takeLast(30))
         return AdvancedModelReport(
             model = kind, sampleCount = values.size,
@@ -144,6 +148,8 @@ object GradientBoostedTreeResearch {
     private const val WINDOW = 10
     private const val MIN_ROUNDS = 120
     private const val TREES = 18
+    private const val MAX_HOLDOUT_EVALUATIONS = 24
+    private const val MAX_TRAINING_ROWS = 120
     private const val LEARNING_RATE = 0.06
     private data class Row(val x: DoubleArray, val y: Double)
     private data class Stump(val feature: Int, val threshold: Double, val left: Double, val right: Double) {
@@ -156,13 +162,16 @@ object GradientBoostedTreeResearch {
         if (values.size < MIN_ROUNDS) return null
         val split = (values.size * 0.80).toInt()
         if (split < WINDOW + 30 || values.size - split < 24) return null
-        val train = rows(values, WINDOW, split)
-        val model = fit(train) ?: return null
+        val evaluationStart = max(split, values.size - MAX_HOLDOUT_EVALUATIONS)
+        // Precompute rolling feature rows once and reuse them for every refit.
+        val preparedRows = rows(values, WINDOW, values.size)
         val errors = mutableListOf<Double>()
         val baselineErrors = mutableListOf<Double>()
-        for (i in split until values.size) {
+        for (i in evaluationStart until values.size) {
             val prior = values.subList(0, i)
-            val localModel = fit(rows(prior, WINDOW, prior.size)) ?: continue
+            val prefixStart = max(WINDOW, i - MAX_TRAINING_ROWS)
+            val localRows = preparedRows.subList(prefixStart - WINDOW, i - WINDOW)
+            val localModel = fit(localRows) ?: continue
             val x = features(prior.takeLast(WINDOW))
             errors += abs(predict(localModel, x) - ln(values[i]))
             baselineErrors += abs(ln(median(prior.takeLast(30))) - ln(values[i]))
@@ -171,8 +180,10 @@ object GradientBoostedTreeResearch {
         val mae = errors.average()
         val baselineMae = baselineErrors.average()
         val accepted = baselineMae > 1e-12 && mae <= baselineMae * 0.97
+        val latestStart = max(WINDOW, values.size - MAX_TRAINING_ROWS)
+        val latestModel = fit(preparedRows.subList(latestStart - WINDOW, values.size - WINDOW)) ?: return null
         val baseline = median(values.takeLast(30))
-        val prediction = exp(predict(model, features(values.takeLast(WINDOW)))).coerceAtLeast(1.0)
+        val prediction = exp(predict(latestModel, features(values.takeLast(WINDOW)))).coerceAtLeast(1.0)
         return AdvancedModelReport(
             model = "Gradient Boosted Trees", sampleCount = values.size,
             prediction = prediction,

@@ -21,8 +21,9 @@ object RandomForestResearch {
     private const val WINDOW = 10
     private const val TREE_COUNT = 8
     private const val MAX_DEPTH = 3
-    private const val BOOTSTRAP_SIZE = 64
-    private const val MAX_TRAINING_ROWS = 240
+    private const val BOOTSTRAP_SIZE = 48
+    private const val MAX_TRAINING_ROWS = 120
+    private const val MAX_EVALUATION_POINTS = 24
     private const val MIN_STAGE_TESTS = 20
     private const val MIN_GAIN = 0.03
 
@@ -48,8 +49,11 @@ object RandomForestResearch {
             values.size - holdoutStart < MIN_STAGE_TESTS
         ) return null
 
-        val calibration = evaluate(values, calibrationStart, holdoutStart)
-        val holdout = evaluate(values, holdoutStart, values.size)
+        // Build each historical feature row once. The same rows are reused by
+        // every chronological refit, avoiding repeated logarithms and allocations.
+        val preparedRows = trainingRows(values, values.size, values.size)
+        val calibration = evaluate(values, preparedRows, calibrationStart, holdoutStart)
+        val holdout = evaluate(values, preparedRows, holdoutStart, values.size)
         if (calibration.first.size < MIN_STAGE_TESTS || holdout.first.size < MIN_STAGE_TESTS) return null
         val calibrationMae = calibration.first.average()
         val calibrationBaseline = calibration.second.average()
@@ -59,7 +63,7 @@ object RandomForestResearch {
             calibrationMae <= calibrationBaseline * (1.0 - MIN_GAIN) &&
             holdoutMae <= holdoutBaseline * (1.0 - MIN_GAIN)
 
-        val forest = trainForest(trainingRows(values, values.size), values.size)
+        val forest = trainForest(preparedRows.takeLast(MAX_TRAINING_ROWS), values.size)
         val latestFeatures = features(values.takeLast(WINDOW))
         val modelPrediction = exp(forest.map { it.predict(latestFeatures) }.average()).coerceAtLeast(1.0)
         val baselinePrediction = median(values.takeLast(30))
@@ -75,11 +79,16 @@ object RandomForestResearch {
         )
     }
 
-    private fun evaluate(values: List<Double>, start: Int, end: Int): Pair<List<Double>, List<Double>> {
+    private fun evaluate(values: List<Double>, preparedRows: List<Row>, start: Int, end: Int): Pair<List<Double>, List<Double>> {
         val model = mutableListOf<Double>()
         val baseline = mutableListOf<Double>()
-        for (index in start until end) {
-            val forest = trainForest(trainingRows(values, index), index)
+        // Keep a recent chronological slice from each stage; older points add
+        // quadratic model-refit cost without materially improving the live estimate.
+        val evaluationStart = max(start, end - MAX_EVALUATION_POINTS)
+        for (index in evaluationStart until end) {
+            val firstRow = max(0, index - WINDOW - MAX_TRAINING_ROWS)
+            val lastRow = index - WINDOW
+            val forest = trainForest(preparedRows.subList(firstRow, lastRow), index)
             val x = features(values.subList(index - WINDOW, index))
             val predictedLog = forest.map { it.predict(x) }.average()
             val actualLog = ln(values[index])
@@ -90,8 +99,8 @@ object RandomForestResearch {
         return model to baseline
     }
 
-    private fun trainingRows(values: List<Double>, beforeIndex: Int): List<Row> {
-        val first = max(WINDOW, beforeIndex - MAX_TRAINING_ROWS)
+    private fun trainingRows(values: List<Double>, beforeIndex: Int, maxRows: Int = MAX_TRAINING_ROWS): List<Row> {
+        val first = max(WINDOW, beforeIndex - maxRows)
         return (first until beforeIndex).map { i ->
             Row(features(values.subList(i - WINDOW, i)), ln(values[i]))
         }
