@@ -46,6 +46,8 @@ object UnifiedForecastEngine {
         val intelligence = ForecastIntelligence.analyze(newestFirst)
         val ml = OnDeviceMlResearch.analyze(newestFirst)
         val randomForest = RandomForestResearch.analyze(newestFirst)
+        val recurrentModels = GatedRecurrentResearch.analyze(newestFirst)
+        val boostedTrees = GradientBoostedTreeResearch.analyze(newestFirst)
 
         val baselinePrediction = intelligence?.baselinePrediction
             ?: ml?.baselinePrediction
@@ -106,6 +108,20 @@ object UnifiedForecastEngine {
                 candidate(
                     "Random Forest", "Native Kotlin forest (" + it.treeCount + " trees)", it.prediction,
                     it.holdoutLogMae, it.baselineHoldoutLogMae,
+                    it.holdoutCount, it.accepted
+                )
+            },
+            *recurrentModels.mapNotNull { report ->
+                candidate(
+                    report.model, "Gated recurrent sequence model", report.prediction,
+                    report.holdoutLogMae, report.baselineHoldoutLogMae,
+                    report.holdoutCount, report.accepted
+                )
+            }.toTypedArray(),
+            boostedTrees?.let {
+                candidate(
+                    "Gradient Boosted Trees", "Native residual-boosted regression stumps",
+                    it.prediction, it.holdoutLogMae, it.baselineHoldoutLogMae,
                     it.holdoutCount, it.accepted
                 )
             }
