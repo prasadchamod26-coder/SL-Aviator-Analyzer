@@ -15,7 +15,7 @@ This Android application uses its own GameOnWorld Crashon API archive as the sol
 - The existing foreground-only Crashon API collector remains the only data source and continues storing unique round IDs locally.
 - Existing Adaptive Learning, Forecast Intelligence, on-device ridge/EWMA research and Unified Forecast Engine remain in place. The Unified Forecast Engine now also evaluates the native Random Forest candidate against its own chronological holdout gate.
 - Added a native Kotlin historical research suite: multiplier-band distribution, lag-1 autocorrelation, Markov band transitions and robust log-multiplier outlier diagnostics.
-- Added native Kotlin random-forest regression research (16 shallow trees with bootstrap samples and randomized feature selection), evaluated with chronological calibration and untouched holdout stages.
+- Added native Kotlin random-forest regression research (8 shallow trees with bootstrap samples and randomized feature selection), evaluated with chronological calibration and untouched holdout stages.
 - Added unit tests for minimum sample size, distributions, transitions, constant data, verifier availability safeguards and Random Forest baseline fallback.
 - The dashboard explicitly states that provably-fair verification is unavailable until GameOnWorld documents/provides the relevant seed inputs and algorithm.
 - No automated betting, stake sizing or bet execution is included.
