@@ -16,7 +16,8 @@ class CrashonResearchSuiteTest {
         assertEquals(4, report.bands.size)
         assertEquals(1.0, report.bands.sumOf { it.share }, 1e-9)
         assertEquals(30, report.bands.first { it.label == "<2x" }.count)
-        assertEquals(1, report.markovTransitions["<2x"]?.get("2-5x"))
+        // Each of the four repeating bands is followed by the next band 30 times.
+        assertEquals(30, report.markovTransitions["<2x"]?.get("2-5x"))
     }
 
     @Test fun flagsVerifierUnavailableWithoutSeedEvidence() {
