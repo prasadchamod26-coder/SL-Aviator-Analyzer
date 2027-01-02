@@ -77,6 +77,11 @@ class MainActivity : ComponentActivity() {
                 var externalLoading by remember { mutableStateOf(false) }
                 var autoSyncEnabled by remember { mutableStateOf(getPreferences(MODE_PRIVATE).getBoolean("crashon_auto_sync", true)) }
                 val forecastHistory = remember { mutableStateListOf<ForecastRecord>().apply { addAll(loadForecasts()) } }
+                val coloronRounds = remember { mutableStateListOf<ColoronRound>().apply { addAll(loadColoronRounds()) } }
+                var coloronPeriod by remember { mutableStateOf("") }
+                var coloronPrice by remember { mutableStateOf("") }
+                var coloronNumber by remember { mutableStateOf("") }
+                var coloronEntryError by remember { mutableStateOf<String?>(null) }
                 var forecastMessage by remember { mutableStateOf<String?>(null) }
                 var researchSnapshot by remember { mutableStateOf<FiveToolForecastResult?>(null) }
                 var researchCalculating by remember { mutableStateOf(false) }
@@ -560,6 +565,73 @@ class MainActivity : ComponentActivity() {
                                 }
                             }
                         }
+                        Card {
+                            Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text("GameOnWorld COLORON • වෙනම දත්ත පද්ධතිය", fontWeight = FontWeight.SemiBold)
+                                Text("Crashon දත්ත සමඟ මිශ්‍ර නොකර Coloron Period, Price, Number සහ ප්‍රතිඵල වර්ණය වෙනම දුරකථනයේ සුරකියි.",
+                                    style = MaterialTheme.typography.bodySmall)
+                                Text("Coloron site: colorx.gameonworld.ai • Screenshot එකේ දක්නට ලැබෙන වර්ණ නීතිය අනුව 0 = Violet/Red, 5 = Violet/Green, 1/3/7/9 = Green, 2/4/6/8 = Red.",
+                                    style = MaterialTheme.typography.bodySmall)
+                                OutlinedTextField(value = coloronPeriod, onValueChange = { coloronPeriod = it; coloronEntryError = null },
+                                    label = { Text("Period ID") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    OutlinedTextField(value = coloronPrice, onValueChange = { coloronPrice = it; coloronEntryError = null },
+                                        label = { Text("Price") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                        singleLine = true, modifier = Modifier.weight(1f))
+                                    OutlinedTextField(value = coloronNumber, onValueChange = { coloronNumber = it; coloronEntryError = null },
+                                        label = { Text("Number 0–9") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                        singleLine = true, modifier = Modifier.weight(1f))
+                                }
+                                Text("Result: " + (ColoronResearch.colorFor(coloronNumber.toIntOrNull() ?: -1) ?: "Number එක ඇතුළත් කරන්න"),
+                                    style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Button(onClick = {
+                                        val round = ColoronResearch.validate(coloronPeriod, coloronPrice, coloronNumber)
+                                        when {
+                                            round == null -> coloronEntryError = "Period ID, ධන Price අගයක් සහ 0–9 Number එක නිවැරදිව ඇතුළත් කරන්න."
+                                            coloronRounds.any { it.period == round.period } -> coloronEntryError = "මෙම Period ID එක දැනටමත් සුරකියි."
+                                            else -> {
+                                                coloronRounds.add(0, round)
+                                                while (coloronRounds.size > 5000) coloronRounds.removeAt(coloronRounds.lastIndex)
+                                                saveColoronRounds(coloronRounds.toList())
+                                                coloronPeriod = ""; coloronPrice = ""; coloronNumber = ""
+                                                coloronEntryError = null
+                                            }
+                                        }
+                                    }) { Text("Save Coloron result") }
+                                    OutlinedButton(onClick = {
+                                        coloronPeriod = ""; coloronPrice = ""; coloronNumber = ""; coloronEntryError = null
+                                    }) { Text("Clear") }
+                                }
+                                coloronEntryError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                                Divider()
+                                Text("Coloron History • \${coloronRounds.size} rounds", fontWeight = FontWeight.SemiBold)
+                                val coloronAnalysis = ColoronResearch.analyze(coloronRounds.toList())
+                                if (coloronAnalysis == null) {
+                                    Text("වර්ණ/අංක සංඛ්‍යාන විශ්ලේෂණයට අවම unique rounds 100ක් අවශ්‍යයි. දැනට \${coloronRounds.size}යි.",
+                                        style = MaterialTheme.typography.bodySmall)
+                                } else {
+                                    Text("Most frequent historical result: \${coloronAnalysis.mostCommonColor} (\${String.format(Locale.US, "%.1f%%", coloronAnalysis.colorShare * 100)})",
+                                        style = MaterialTheme.typography.bodySmall)
+                                    Text("Most frequent historical number: \${coloronAnalysis.mostCommonNumber} (\${String.format(Locale.US, "%.1f%%", coloronAnalysis.numberShare * 100)})",
+                                        style = MaterialTheme.typography.bodySmall)
+                                    Text(coloronAnalysis.note, style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                                Text("Automatic live sync තවම සක්‍රිය කර නැහැ. Coloron frontend එක Socket.IO + MessagePack භාවිත කරන අතර public guest-session endpoint එක සාර්ථකව තහවුරු කරගත නොහැකි වූ නිසා ව්‍යාජ API එකක් යොදා නොගනී. මේ අතර results අතින් ඇතුළත් කළ හැක.",
+                                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                coloronRounds.take(15).forEach { round ->
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                        Column(Modifier.weight(1f)) {
+                                            Text(round.period, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium)
+                                            Text("Price \${round.price} • \${round.resultColor}", style = MaterialTheme.typography.labelSmall)
+                                        }
+                                        Text(round.number.toString(), fontWeight = FontWeight.Bold)
+                                    }
+                                }
+                            }
+                        }
+
                         val syncedCount = externalRounds.size
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                             Text("Round history • Auto Sync", fontWeight = FontWeight.SemiBold)
@@ -679,6 +751,38 @@ class MainActivity : ComponentActivity() {
             })
         }
         getPreferences(MODE_PRIVATE).edit().putString("forecast_history", array.toString()).apply()
+    }
+
+    private fun loadColoronRounds(): List<ColoronRound> {
+        val raw = getPreferences(MODE_PRIVATE).getString("coloron_round_archive", "[]") ?: "[]"
+        return runCatching {
+            val array = JSONArray(raw)
+            List(array.length()) { index ->
+                val item = array.getJSONObject(index)
+                val period = item.optString("period")
+                val price = item.optLong("price", -1L)
+                val number = item.optInt("number", -1)
+                val color = item.optString("resultColor")
+                ColoronRound(period, price, number, color, item.optLong("recordedAt"))
+            }.filter {
+                it.period.isNotBlank() && it.price > 0L && it.number in 0..9 &&
+                    ColoronResearch.colorFor(it.number) == it.resultColor
+            }.distinctBy { it.period }.sortedByDescending { it.period }
+        }.getOrDefault(emptyList())
+    }
+
+    private fun saveColoronRounds(rounds: List<ColoronRound>) {
+        val array = JSONArray()
+        rounds.forEach { round ->
+            array.put(JSONObject().apply {
+                put("period", round.period)
+                put("price", round.price)
+                put("number", round.number)
+                put("resultColor", round.resultColor)
+                put("recordedAt", round.recordedAt)
+            })
+        }
+        getPreferences(MODE_PRIVATE).edit().putString("coloron_round_archive", array.toString()).apply()
     }
 
     private fun downloadAndInstall(apkUrl: String) {
