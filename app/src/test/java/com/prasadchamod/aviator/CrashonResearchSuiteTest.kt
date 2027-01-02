@@ -5,7 +5,7 @@ import org.junit.Test
 
 class CrashonResearchSuiteTest {
     @Test fun requiresOneHundredRounds() {
-        assertNull(CrాషonResearchSuite.analyze(List(99) { 1.5 }))
+        assertNull(CrashonResearchSuite.analyze(List(99) { 1.5 }))
     }
 
     @Test fun calculatesDistributionAndMarkovTransitionsFromChronologicalRounds() {
