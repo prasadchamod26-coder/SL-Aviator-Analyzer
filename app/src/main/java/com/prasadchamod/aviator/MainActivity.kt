@@ -326,7 +326,7 @@ class MainActivity : ComponentActivity() {
                                         })
                                     Column(Modifier.weight(1f)) {
                                         Text("ස්වයංක්‍රීය දත්ත ලබාගැනීම", fontWeight = FontWeight.Medium)
-                                        Text(if (autoSyncEnabled) "ON • තත්පර 10කට වරක් දත්ත යාවත්කාලීන වේ."
+                                        Text(if (autoSyncEnabled) "ON • සෑම fetch එකක් අවසන් වූ පසු තත්පර 1ක විරාමයකින් දත්ත යාවත්කාලීන වේ."
                                             else "OFF • අවශ්‍ය විට අතින් යාවත්කාලීන කරන්න.",
                                             style = MaterialTheme.typography.bodySmall)
                                     }
@@ -353,6 +353,29 @@ class MainActivity : ComponentActivity() {
                                     }
                                 }
                                 if (externalRounds.isNotEmpty()) {
+                                    val researchSuite = CrashonResearchSuite.analyze(externalRounds.map { it.multiplier })
+                                    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
+                                        Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                                            Text("Five-tool Crashon Research Suite", fontWeight = FontWeight.SemiBold)
+                                            if (researchSuite == null) {
+                                                Text("සම්පූර්ණ පර්යේෂණ වාර්තාවට අවම unique rounds 100ක් අවශ්‍යයි.", style = MaterialTheme.typography.bodySmall)
+                                            } else {
+                                                Text("දත්ත: ${researchSuite.sampleCount} rounds • Outlier observations: ${researchSuite.outlierCount}", style = MaterialTheme.typography.bodySmall)
+                                                researchSuite.bands.forEach { band ->
+                                                    Text("${band.label}: ${band.count} • ${String.format(Locale.US, "%.1f%%", band.share * 100)}", style = MaterialTheme.typography.bodySmall)
+                                                }
+                                                Text("Lag-1 autocorrelation: " + (researchSuite.lagOneAutocorrelation?.let { String.format(Locale.US, "%.4f", it) } ?: "ගණනය කළ නොහැක"), style = MaterialTheme.typography.bodySmall)
+                                                Text("අලුත්ම band එක: ${researchSuite.currentBand} • ඓතිහාසිකව වැඩිම transition: " +
+                                                    (researchSuite.mostCommonNextBand ?: "ප්‍රමාණවත් transition දත්ත නැහැ") +
+                                                    (researchSuite.mostCommonNextBandShare?.let { " (${String.format(Locale.US, "%.1f%%", it * 100)})" } ?: ""),
+                                                    style = MaterialTheme.typography.bodySmall)
+                                                Text("Provably-fair verification: දැනට ලබාගත නොහැක", fontWeight = FontWeight.Medium, style = MaterialTheme.typography.bodySmall)
+                                                Text(researchSuite.verifierNote, style = MaterialTheme.typography.bodySmall)
+                                                Text(researchSuite.interpretation, style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                            }
+                                        }
+                                    }
                                     val patterns = analyzeExternalPatterns(externalRounds)
                                     Text("රටා විශ්ලේෂණය", fontWeight = FontWeight.SemiBold)
                                     Text("සාමාන්‍යය: " + String.format(Locale.US, "%.2fx", patterns.average) +

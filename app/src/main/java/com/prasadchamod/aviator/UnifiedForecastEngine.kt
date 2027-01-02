@@ -45,9 +45,13 @@ object UnifiedForecastEngine {
         val adaptive = AdaptiveForecasting.analyze(newestFirst)
         val intelligence = ForecastIntelligence.analyze(newestFirst)
         val ml = OnDeviceMlResearch.analyze(newestFirst)
+        val randomForest = RandomForestResearch.analyze(newestFirst)
+        val recurrentModels = GatedRecurrentResearch.analyze(newestFirst)
+        val boostedTrees = GradientBoostedTreeResearch.analyze(newestFirst)
 
         val baselinePrediction = intelligence?.baselinePrediction
             ?: ml?.baselinePrediction
+            ?: randomForest?.baselinePrediction
             ?: adaptive?.predicted
             ?: return null
 
@@ -95,8 +99,29 @@ object UnifiedForecastEngine {
             },
             ml?.let {
                 candidate(
-                    "On-device ML", "Selected ML candidate", it.prediction,
+                    "On-device ML", "Ridge / EWMA research", it.prediction,
                     it.modelLogMae, it.baselineLogMae,
+                    it.holdoutCount, it.accepted
+                )
+            },
+            randomForest?.let {
+                candidate(
+                    "Random Forest", "Native Kotlin forest (" + it.treeCount + " trees)", it.prediction,
+                    it.holdoutLogMae, it.baselineHoldoutLogMae,
+                    it.holdoutCount, it.accepted
+                )
+            },
+            *recurrentModels.mapNotNull { report ->
+                candidate(
+                    report.model, "Gated recurrent sequence model", report.prediction,
+                    report.holdoutLogMae, report.baselineHoldoutLogMae,
+                    report.holdoutCount, report.accepted
+                )
+            }.toTypedArray(),
+            boostedTrees?.let {
+                candidate(
+                    "Gradient Boosted Trees", "Native residual-boosted regression stumps",
+                    it.prediction, it.holdoutLogMae, it.baselineHoldoutLogMae,
                     it.holdoutCount, it.accepted
                 )
             }
