@@ -65,7 +65,7 @@ object RandomForestResearch {
         val baselinePrediction = median(values.takeLast(30))
         return RandomForestResearchReport(
             sampleCount = values.size, treeCount = TREE_COUNT,
-            prediction = if (accepted) modelPrediction else baselinePrediction,
+            prediction = modelPrediction,
             baselinePrediction = baselinePrediction,
             calibrationLogMae = calibrationMae, baselineCalibrationLogMae = calibrationBaseline,
             holdoutLogMae = holdoutMae, baselineHoldoutLogMae = holdoutBaseline,

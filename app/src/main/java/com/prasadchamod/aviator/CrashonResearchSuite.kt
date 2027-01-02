@@ -13,6 +13,7 @@ data class CrashonResearchReport(
     val currentBand: String,
     val mostCommonNextBand: String?,
     val mostCommonNextBandShare: Double?,
+    val markovNextMultiplierEstimate: Double?,
     val outlierCount: Int,
     val outlierRule: String,
     val verifierAvailable: Boolean,
@@ -49,6 +50,14 @@ object CrashonResearchSuite {
         val currentTransitions = transitions[currentBand].orEmpty()
         val transitionTotal = currentTransitions.values.sum()
         val topTransition = currentTransitions.maxByOrNull { it.value }?.takeIf { it.value > 0 }
+        val nextAfterCurrentBand = values.indices.drop(1)
+            .filter { band(values[it - 1]) == currentBand }
+            .map { ln(values[it].coerceAtLeast(1.0)) }
+        val markovEstimate = nextAfterCurrentBand.takeIf { it.isNotEmpty() }
+            ?.sorted()?.let { sorted ->
+                val middle = sorted.size / 2
+                kotlin.math.exp(if (sorted.size % 2 == 0) (sorted[middle - 1] + sorted[middle]) / 2.0 else sorted[middle])
+            }
         val correlation = lagOneCorrelation(values)
         val outliers = robustOutlierCount(values)
         return CrashonResearchReport(
@@ -59,11 +68,12 @@ object CrashonResearchSuite {
             currentBand = currentBand,
             mostCommonNextBand = topTransition?.key,
             mostCommonNextBandShare = topTransition?.value?.toDouble()?.div(transitionTotal),
+            markovNextMultiplierEstimate = markovEstimate,
             outlierCount = outliers,
             outlierRule = "Robust median absolute deviation on log(multiplier), threshold 3.5 MAD units.",
             verifierAvailable = false,
             verifierNote = "Provably-fair verification needs the platform's documented server/client seeds and algorithm. They are not included in the current Crashon rounds API payload.",
-            interpretation = "Distribution, lag correlation, Markov transitions and outliers describe historical data only. They are not evidence that the next round follows the most common transition."
+            interpretation = "Distribution, lag correlation, Markov transitions and outliers describe historical data only. The Markov estimate is a historical conditional median, not a reliable guarantee of the next round."
         )
     }
 
