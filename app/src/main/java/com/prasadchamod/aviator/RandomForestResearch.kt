@@ -23,6 +23,7 @@ object RandomForestResearch {
     private const val MAX_DEPTH = 3
     private const val BOOTSTRAP_SIZE = 64
     private const val MAX_TRAINING_ROWS = 240
+    private const val MAX_EVALUATION_POINTS = 48
     private const val MIN_STAGE_TESTS = 20
     private const val MIN_GAIN = 0.03
 
@@ -78,7 +79,10 @@ object RandomForestResearch {
     private fun evaluate(values: List<Double>, start: Int, end: Int): Pair<List<Double>, List<Double>> {
         val model = mutableListOf<Double>()
         val baseline = mutableListOf<Double>()
-        for (index in start until end) {
+        // Keep a recent chronological slice from each stage; older points add
+        // quadratic model-refit cost without materially improving the live estimate.
+        val evaluationStart = max(start, end - MAX_EVALUATION_POINTS)
+        for (index in evaluationStart until end) {
             val forest = trainForest(trainingRows(values, index), index)
             val x = features(values.subList(index - WINDOW, index))
             val predictedLog = forest.map { it.predict(x) }.average()
