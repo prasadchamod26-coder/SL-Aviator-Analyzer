@@ -51,7 +51,7 @@ object RandomForestResearch {
 
         // Build each historical feature row once. The same rows are reused by
         // every chronological refit, avoiding repeated logarithms and allocations.
-        val preparedRows = trainingRows(values, values.size)
+        val preparedRows = trainingRows(values, values.size, values.size)
         val calibration = evaluate(values, preparedRows, calibrationStart, holdoutStart)
         val holdout = evaluate(values, preparedRows, holdoutStart, values.size)
         if (calibration.first.size < MIN_STAGE_TESTS || holdout.first.size < MIN_STAGE_TESTS) return null
@@ -99,8 +99,8 @@ object RandomForestResearch {
         return model to baseline
     }
 
-    private fun trainingRows(values: List<Double>, beforeIndex: Int): List<Row> {
-        val first = max(WINDOW, beforeIndex - MAX_TRAINING_ROWS)
+    private fun trainingRows(values: List<Double>, beforeIndex: Int, maxRows: Int = MAX_TRAINING_ROWS): List<Row> {
+        val first = max(WINDOW, beforeIndex - maxRows)
         return (first until beforeIndex).map { i ->
             Row(features(values.subList(i - WINDOW, i)), ln(values[i]))
         }
