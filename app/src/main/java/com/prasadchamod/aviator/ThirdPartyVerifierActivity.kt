@@ -10,10 +10,12 @@ import androidx.activity.ComponentActivity
 import java.security.MessageDigest
 
 class ThirdPartyVerifierActivity : ComponentActivity() {
+    private var verifierWebView: WebView? = null
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val webView = WebView(this)
+        verifierWebView = webView
         webView.settings.javaScriptEnabled = true
         webView.settings.domStorageEnabled = false
         webView.settings.allowFileAccess = true
@@ -36,11 +38,12 @@ class ThirdPartyVerifierActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
-        (window.decorView.rootView as? WebView)?.apply {
+        verifierWebView?.apply {
             removeJavascriptInterface("Android")
             stopLoading()
             destroy()
         }
+        verifierWebView = null
         super.onDestroy()
     }
 }
