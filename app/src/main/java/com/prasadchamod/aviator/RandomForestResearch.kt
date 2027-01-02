@@ -86,7 +86,7 @@ object RandomForestResearch {
         // quadratic model-refit cost without materially improving the live estimate.
         val evaluationStart = max(start, end - MAX_EVALUATION_POINTS)
         for (index in evaluationStart until end) {
-            val firstRow = max(0, index - WINDOW - MAX_TRAINING_ROWS + 1)
+            val firstRow = max(0, index - WINDOW - MAX_TRAINING_ROWS)
             val lastRow = index - WINDOW
             val forest = trainForest(preparedRows.subList(firstRow, lastRow), index)
             val x = features(values.subList(index - WINDOW, index))
