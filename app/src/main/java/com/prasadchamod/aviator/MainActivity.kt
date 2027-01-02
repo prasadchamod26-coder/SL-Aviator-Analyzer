@@ -326,7 +326,7 @@ class MainActivity : ComponentActivity() {
                                         })
                                     Column(Modifier.weight(1f)) {
                                         Text("ස්වයංක්‍රීය දත්ත ලබාගැනීම", fontWeight = FontWeight.Medium)
-                                        Text(if (autoSyncEnabled) "ON • තත්පර 10කට වරක් දත්ත යාවත්කාලීන වේ."
+                                        Text(if (autoSyncEnabled) "ON • සෑම fetch එකක් අවසන් වූ පසු තත්පර 1ක විරාමයකින් දත්ත යාවත්කාලීන වේ."
                                             else "OFF • අවශ්‍ය විට අතින් යාවත්කාලීන කරන්න.",
                                             style = MaterialTheme.typography.bodySmall)
                                     }
