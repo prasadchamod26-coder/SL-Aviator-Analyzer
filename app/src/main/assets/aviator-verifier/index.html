@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>Aviator Round Verifier</title>
+<style>
+:root{font-family:system-ui,-apple-system,Segoe UI,sans-serif;color:#f3f4f6;background:#101318}
+*{box-sizing:border-box}body{margin:0;padding:18px;max-width:720px;margin-inline:auto}
+h1{font-size:1.45rem;margin:0 0 6px}.muted{color:#aab2bf;font-size:.9rem;line-height:1.5}
+.notice{padding:12px;border:1px solid #665b32;background:#292516;border-radius:12px;margin:14px 0}
+label{display:block;font-size:.9rem;margin:12px 0 5px}
+input{width:100%;padding:13px;border:1px solid #46505f;border-radius:9px;background:#1b222c;color:#fff;font-size:1rem}
+button{width:100%;margin-top:16px;padding:14px;border:0;border-radius:10px;background:#2563eb;color:white;font-weight:700;font-size:1rem}
+#error{color:#fca5a5;margin-top:10px}.result{margin-top:16px;padding:14px;border:1px solid #354153;border-radius:12px;background:#1a2029;overflow-wrap:anywhere}
+.big{font-size:2rem;font-weight:800;color:#86efac}.key{color:#aab2bf;font-size:.82rem;margin-top:10px}.value{font-family:ui-monospace,monospace;font-size:.85rem}
+</style>
+</head>
+<body>
+<h1>Aviator Round Verifier</h1>
+<p class="muted">Third-party MIT tool integrated into SL Crashon Analyzer. Enter the revealed seeds for a completed round.</p>
+<div class="notice"><strong>වැදගත්:</strong> Crashon live API එකෙන් server/client seeds ලැබෙන්නේ නැහැ. ඒ නිසා මෙය ස්වයංක්‍රීය prediction එකක් හෝ live Crashon verification එකක් නොවේ. Seeds නොමැති නම් මෙය භාවිත කළ නොහැක.</div>
+<label for="server">Server Seed</label><input id="server" autocomplete="off" spellcheck="false">
+<label for="c1">Client Seed 1</label><input id="c1" autocomplete="off" spellcheck="false">
+<label for="c2">Client Seed 2</label><input id="c2" autocomplete="off" spellcheck="false">
+<label for="c3">Client Seed 3</label><input id="c3" autocomplete="off" spellcheck="false">
+<button id="verify">Verify completed round</button><div id="error" role="alert"></div><div id="result" class="result" hidden></div>
+<p class="muted">Verification result depends on the game using the same seed concatenation and SHA-512 formula. Do not assume compatibility unless the operator documents that algorithm.</p>
+<script src="verifier.js"></script>
+</body></html>

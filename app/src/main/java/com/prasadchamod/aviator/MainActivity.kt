@@ -257,6 +257,11 @@ class MainActivity : ComponentActivity() {
                     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Text("SL Crashon Analyzer", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
                         Text("Version ${BuildConfig.VERSION_NAME} • Round history • Local analysis", style = MaterialTheme.typography.bodyMedium)
+                        OutlinedButton(onClick = {
+                            startActivity(Intent(this@MainActivity, ThirdPartyVerifierActivity::class.java))
+                        }) {
+                            Text("Third-party Round Verifier • Seeds අවශ්‍යයි")
+                        }
 
                         Card {
                             Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
